@@ -204,15 +204,10 @@ def test_v3_target_clarification_resume_rejects_invalid_durable_identity(invalid
     elif invalid_case == "missing_pending_state":
         pending = {}
     elif invalid_case == "empty_idempotency_key":
-        record = TurnResolutionRecord(
-            player_input=record.player_input,
-            idempotency_key="",
-            request_fingerprint="fingerprint",
-            lifecycle_state="awaiting_input",
-            context_revision=11,
-        )
+        # Simulate a corrupted legacy row that bypassed the dataclass contract.
+        object.__setattr__(record, "idempotency_key", "")
     elif invalid_case == "non_text_answer":
-        answer = None
+        answer = None  # type: ignore[assignment]
     elif invalid_case == "blank_answer":
         answer = "  "
     elif invalid_case == "wrong_lifecycle_state":
