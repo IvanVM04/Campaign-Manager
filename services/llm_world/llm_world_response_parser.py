@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+import re
+from typing import Any, ClassVar
 
 from operations.character_operations import CharacterOperation
 from operations.turn_operations import TurnOperation
@@ -52,6 +53,86 @@ class LLMWorldResponseParser:
             raise LLMExtractionError("'operations' must be a list")
 
         return payload
+
+
+    # --- Repair Strategies ---
+    REPAIR_STRATEGIES: ClassVar[list[str]] = [
+        "strip_markdown_code_fences",
+        "fix_trailing_commas",
+        "coerce_scalars_to_arrays",
+        "fix_common_json_errors",
+    ]
+
+    def _apply_repair(self, response: str, strategy: str) -> str:
+        """Apply a single repair strategy."""
+        if strategy == "strip_markdown_code_fences":
+            return self._strip_markdown_code_fences(response)
+        elif strategy == "fix_trailing_commas":
+            return self._fix_trailing_commas(response)
+        elif strategy == "coerce_scalars_to_arrays":
+            return self._coerce_scalars_to_arrays(response)
+        elif strategy == "fix_common_json_errors":
+            return self._fix_common_json_errors(response)
+        return response
+
+    @staticmethod
+    def _strip_markdown_code_fences(response: str) -> str:
+        """Remove markdown code fences if present."""
+        response = response.strip()
+        if response.startswith("```"):
+            lines = response.splitlines()
+            if len(lines) >= 2 and lines[-1].strip() == "```":
+                response = "\n".join(lines[1:-1]).strip()
+        return response
+
+    @staticmethod
+    def _fix_trailing_commas(response: str) -> str:
+        """Remove trailing commas in JSON arrays and objects."""
+        return re.sub(r",(\s*[}\]] )", r"\1", response)
+
+    @staticmethod
+    def _coerce_scalars_to_arrays(response: str) -> str:
+        """Convert scalar operation to array: {"type": "x"} -> {"operations": [{"type": "x"}]}."""
+        try:
+            parsed = json.loads(response)
+            if isinstance(parsed, dict) and "operations" not in parsed and "type" in parsed:
+                return json.dumps({"operations": [parsed]})
+        except json.JSONDecodeError:
+            pass
+        return response
+
+    @staticmethod
+    def _fix_common_json_errors(response: str) -> str:
+        """Fix common JSON formatting errors."""
+        return re.sub(r"([{,])\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*:", r'\1"\2":', response)
+
+    def parse_with_repair(self, raw_response: str) -> list[TurnOperation]:
+        """Parse response with automatic repair attempts."""
+        last_error = None
+
+        for strategy_name in self.REPAIR_STRATEGIES:
+            try:
+                repaired = self._apply_repair(raw_response, strategy_name)
+                payload = self.parse_response(repaired)
+                return self.parse_operations(payload)
+            except LLMExtractionError as e:
+                last_error = e
+                continue
+            except (json.JSONDecodeError, ValueError, TypeError, re.error) as e:
+                last_error = LLMExtractionError(f"Repair strategy {strategy_name} failed: {e}")
+                continue
+
+        # If all repairs failed, try the original response one more time
+        try:
+            payload = self.parse_response(raw_response)
+            return self.parse_operations(payload)
+        except LLMExtractionError as e:
+            last_error = e
+
+        # All strategies exhausted
+        raise LLMExtractionError(
+            f"All repair strategies exhausted. Last error: {last_error}"
+        ) from last_error
 
     def parse_operations(self, payload: dict[str, Any]) -> list[TurnOperation]:
         raw_operations = payload.get("operations")

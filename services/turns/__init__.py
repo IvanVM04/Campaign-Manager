@@ -25,6 +25,11 @@ from services.turns.durable_turn_prepared_commit_service import (
     DurableTurnPreparedCommitService,
 )
 from services.turns.durable_turn_result_mapper import DurableTurnResultMapper
+from services.turns.intent_feedback import (
+    FeedbackRecord,
+    IntentFeedbackCollector,
+    get_feedback_collector,
+)
 from services.turns.intent_interpreter import (
     IntentInterpretationResult,
     IntentInterpreter,
@@ -57,6 +62,8 @@ __all__ = [
     "DurableTurnPreparationMapper",
     "DurableTurnPreparedCommitService",
     "DurableTurnResultMapper",
+    "FeedbackRecord",
+    "IntentFeedbackCollector",
     "IntentInterpretationResult",
     "IntentInterpreter",
     "IntentInterpreterError",
@@ -67,4 +74,5 @@ __all__ = [
     "TurnResolutionPlan",
     "TurnResolutionService",
     "TurnResolutionServiceError",
+    "get_feedback_collector",
 ]

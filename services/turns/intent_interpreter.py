@@ -5,6 +5,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from time import perf_counter
+from typing import ClassVar
 
 from models.intent_validation_diagnostics import IntentAnalysisValidationError
 from models.pending_intent_correction import (
@@ -456,6 +457,514 @@ identidad, evidencia o autorización. Una corrección nunca autoriza una
 escritura en el mundo ni un resultado mecánico por sí sola.
 El esquema JSON es el contrato estructural."""
 
+    # Few-shot examples per intent category for improved classification accuracy
+    FEW_SHOT_EXAMPLES: ClassVar[dict[str, list[dict]]] = {
+    "action": [
+        {
+            "input": "Ataco al goblin con mi espada larga",
+            "analysis": {
+                "category": "action",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "Ataco al goblin con mi espada larga",
+                        "actor": "player",
+                        "action": "attack goblin with longsword",
+                        "modality": "attempted",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "goblin",
+                            "espada larga"
+                        ],
+                        "action_frame": {
+                            "predicate": "Ataco",
+                            "family": "combat",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "patient",
+                                    "mention": {
+                                        "text": "goblin",
+                                        "kind_hint": "creature"
+                                    }
+                                },
+                                {
+                                    "role": "instrument",
+                                    "mention": {
+                                        "text": "espada larga",
+                                        "kind_hint": "item_instance"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": 0,
+                "schema_version": 2
+            }
+        },
+        {
+            "input": "Le entrego la llave a Mara",
+            "analysis": {
+                "category": "action",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "Le entrego la llave a Mara",
+                        "actor": "player",
+                        "action": "give key to Mara",
+                        "modality": "attempted",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "llave",
+                            "Mara"
+                        ],
+                        "action_frame": {
+                            "predicate": "entrego",
+                            "family": "transfer",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "llave",
+                                        "kind_hint": "item_instance"
+                                    }
+                                },
+                                {
+                                    "role": "recipient",
+                                    "mention": {
+                                        "text": "Mara",
+                                        "kind_hint": "character"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": 0,
+                "schema_version": 2
+            }
+        }
+    ],
+    "dialogue": [
+        {
+            "input": "\"Hola, tabernero\", digo al hombre detrás de la barra",
+            "analysis": {
+                "category": "dialogue",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "\"Hola, tabernero\", digo al hombre detrás de la barra",
+                        "actor": "player",
+                        "action": "say hello to innkeeper",
+                        "modality": "dialogue",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "tabernero",
+                            "hombre detrás de la barra"
+                        ],
+                        "action_frame": {
+                            "predicate": "digo",
+                            "family": "communication",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "recipient",
+                                    "mention": {
+                                        "text": "tabernero",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "Hola, tabernero",
+                                        "kind_hint": "unknown"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": None,
+                "schema_version": 2
+            }
+        },
+        {
+            "input": "Mara susurra: \"Cuidado, nos vigilan\"",
+            "analysis": {
+                "category": "dialogue",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "Mara susurra: \"Cuidado, nos vigilan\"",
+                        "actor": "npc",
+                        "action": "Mara whispers warning",
+                        "modality": "dialogue",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "Mara"
+                        ],
+                        "attributed_to": "Mara",
+                        "action_frame": {
+                            "predicate": "susurra",
+                            "family": "communication",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "Mara",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "Cuidado, nos vigilan",
+                                        "kind_hint": "unknown"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": None,
+                "schema_version": 2
+            }
+        }
+    ],
+    "question": [
+        {
+            "input": "¿Qué hay dentro del cofre?",
+            "analysis": {
+                "category": "question",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "¿Qué hay dentro del cofre?",
+                        "actor": "player",
+                        "action": "ask what is in chest",
+                        "modality": "question",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "cofre"
+                        ],
+                        "action_frame": {
+                            "predicate": "hay",
+                            "family": "perception",
+                            "arguments": [
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "qué",
+                                        "kind_hint": "unknown"
+                                    }
+                                },
+                                {
+                                    "role": "location",
+                                    "mention": {
+                                        "text": "dentro del cofre",
+                                        "kind_hint": "location"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": None,
+                "schema_version": 2
+            }
+        }
+    ],
+    "report": [
+        {
+            "input": "Veo huellas frescas que van hacia el norte",
+            "analysis": {
+                "category": "report",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "Veo huellas frescas que van hacia el norte",
+                        "actor": "player",
+                        "action": "observe fresh tracks going north",
+                        "modality": "observed",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "huellas frescas",
+                            "norte"
+                        ],
+                        "action_frame": {
+                            "predicate": "Veo",
+                            "family": "perception",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "huellas frescas",
+                                        "kind_hint": "unknown"
+                                    }
+                                },
+                                {
+                                    "role": "path",
+                                    "mention": {
+                                        "text": "hacia el norte",
+                                        "kind_hint": "location"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": None,
+                "schema_version": 2
+            }
+        }
+    ],
+    "plan": [
+        {
+            "input": "Mañana iré al mercado a comprar suministros",
+            "analysis": {
+                "category": "plan",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "Mañana iré al mercado a comprar suministros",
+                        "actor": "player",
+                        "action": "go to market tomorrow to buy supplies",
+                        "modality": "planned",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "mercado",
+                            "suministros"
+                        ],
+                        "action_frame": {
+                            "predicate": "iré",
+                            "family": "movement",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "destination",
+                                    "mention": {
+                                        "text": "mercado",
+                                        "kind_hint": "location"
+                                    }
+                                },
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "suministros",
+                                        "kind_hint": "item_definition"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": None,
+                "schema_version": 2
+            }
+        }
+    ],
+    "mixed": [
+        {
+            "input": "Examino el sello y después intento abrir el cofre",
+            "analysis": {
+                "category": "mixed",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "Examino el sello",
+                        "actor": "player",
+                        "action": "examine seal",
+                        "modality": "observed",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "sello"
+                        ],
+                        "action_frame": {
+                            "predicate": "Examino",
+                            "family": "perception",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "sello",
+                                        "kind_hint": "item_instance"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "index": 1,
+                        "source_excerpt": "intento abrir el cofre",
+                        "actor": "player",
+                        "action": "attempt to open chest",
+                        "modality": "attempted",
+                        "polarity": "positive",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "cofre"
+                        ],
+                        "action_frame": {
+                            "predicate": "intento abrir",
+                            "family": "state_change",
+                            "arguments": [
+                                {
+                                    "role": "agent",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                },
+                                {
+                                    "role": "patient",
+                                    "mention": {
+                                        "text": "cofre",
+                                        "kind_hint": "item_instance"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": 1,
+                "schema_version": 2
+            }
+        }
+    ],
+    "correction": [
+        {
+            "input": "No era el mapa viejo, sino el pergamino sellado",
+            "analysis": {
+                "category": "correction",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "No era el mapa viejo, sino el pergamino sellado",
+                        "actor": "player",
+                        "action": "correct previous reference to map",
+                        "modality": "correction",
+                        "polarity": "negative",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [
+                            "mapa viejo",
+                            "pergamino sellado"
+                        ],
+                        "action_frame": {
+                            "predicate": "era",
+                            "family": "other",
+                            "arguments": [
+                                {
+                                    "role": "theme",
+                                    "mention": {
+                                        "text": "mapa viejo",
+                                        "kind_hint": "item_instance"
+                                    }
+                                },
+                                {
+                                    "role": "result",
+                                    "mention": {
+                                        "text": "pergamino sellado",
+                                        "kind_hint": "item_instance"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": None,
+                "schema_version": 2
+            }
+        }
+    ],
+    "default": [
+        {
+            "input": "No estoy seguro de qué hacer",
+            "analysis": {
+                "category": "unknown",
+                "steps": [
+                    {
+                        "index": 0,
+                        "source_excerpt": "No estoy seguro de qué hacer",
+                        "actor": "player",
+                        "action": "express uncertainty",
+                        "modality": "unknown",
+                        "polarity": "uncertain",
+                        "reported_outcome": "not_claimed",
+                        "target_mentions": [],
+                        "action_frame": {
+                            "predicate": "no estoy seguro",
+                            "family": "unknown",
+                            "arguments": [
+                                {
+                                    "role": "experiencer",
+                                    "mention": {
+                                        "text": "yo",
+                                        "kind_hint": "character"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "active_step_index": None,
+                "requires_clarification": True,
+                "clarification_question": "¿Qué te gustaría intentar hacer?",
+                "schema_version": 2
+            }
+        }
+    ]
+}
+
+
     def __init__(
         self,
         provider: LLMProvider,
@@ -504,6 +1013,51 @@ El esquema JSON es el contrato estructural."""
             return encoded[:max_bytes].decode("utf-8", errors="ignore")
         prefix = encoded[: max(0, max_bytes - len(suffix_bytes))]
         return prefix.decode("utf-8", errors="ignore") + suffix
+
+    @staticmethod
+    def _guess_category_from_evidence(evidence: str) -> str:
+        """Heuristic guess of intent category from evidence text for few-shot selection."""
+        if not evidence:
+            return "default"
+        text = evidence.lower().strip()
+
+        # Question patterns
+        if text.startswith(("?", "?", "que ", "qué ", "quien ", "quién ", "como ", "cómo ", "donde ", "dónde ", "cuando ", "cuándo ", "por que ", "por qué ", "cual ", "cuál ")):
+            return "question"
+
+        # Dialogue patterns - quoted speech or communication verbs
+        if ('"' in evidence or "<<" in evidence) and any(v in text for v in ["digo", "dice", "pregunto", "pregunta", "respondo", "responde", "susurro", "susurra", "grito", "grita", "murmuro", "murmura", "le digo", "le pregunto", "le respondo"]):
+            return "dialogue"
+        if text.startswith(("digo ", "pregunto ", "respondo ", "susurro ", "grito ", "murmuro ", "le digo ", "le pregunto ", "le respondo ")):
+            return "dialogue"
+
+        # Correction patterns
+        if any(p in text for p in ["no era", "no fue", "en realidad", "corrijo", "me equivoque", "me equivoque", "era ", "fue "]):
+            return "correction"
+
+        # Plan patterns - future tense, conditional
+        if any(p in text for p in ["iré ", "iré", "voy a ", "voy a", "pienso ", "planeo ", "planeo", "cuando ", "si ", "mañana ", "después ", "luego ", "más tarde "]):
+            return "plan"
+
+        # Report patterns - observation, perception verbs in past/present
+        if any(p in text for p in ["veo ", "observo ", "noto ", "note ", "vi ", "oi ", "escuché ", "percibo ", "me doy cuenta", "me di cuenta"]):
+            return "report"
+
+        # Action patterns - attempt/combat/movement verbs
+        action_verbs = ["ataco", "atacar", "golpeo", "golpear", "disparo", "disparar", "lanzo", "lanzar", "uso ", "usar ", "entrego", "entregar", "doy ", "dar ", "tomo ", "tomar ", "cojo ", "coger ", "abro ", "abrir ", "cierro ", "cerrar ", "muevo ", "mover ", "camino ", "caminar ", "corro ", "correr ", "subo ", "subir ", "bajo ", "bajar ", "entro ", "entrar ", "salgo ", "salir ", "busco ", "buscar ", "examino ", "examinar ", "inspecciono ", "inspeccionar ", "intento ", "intentar ", "trato de ", "trato a "]
+        if any(p in text for p in action_verbs):
+            return "action"
+
+        # Mixed - multiple clauses with different modalities
+        clause_indicators = [" y ", " y luego ", " y después ", " entonces ", " luego ", " después ", " pero ", " aunque ", " mientras ", " cuando "]
+        if any(c in text for c in clause_indicators):
+            has_obs = any(p in text for p in ["veo ", "observo ", "noto ", "vi ", "oi "])
+            has_act = any(p in text for p in ["intento ", "trato de ", "ataco ", "golpeo ", "abro ", "muevo "])
+            if has_obs and has_act:
+                return "mixed"
+
+        return "default"
+
 
     @staticmethod
     def _recent_context_queries(
@@ -829,6 +1383,19 @@ El esquema JSON es el contrato estructural."""
             evidence = correction_evidence_text or ""
 
         def compose() -> tuple[str, dict[str, int]]:
+            # Select few-shot examples based on pending analysis or evidence heuristics
+            few_shot_section = ""
+            if pending_analysis is not None:
+                category = getattr(pending_analysis, 'category', 'default')
+            else:
+                category = self._guess_category_from_evidence(evidence_text)
+            
+            examples = self.FEW_SHOT_EXAMPLES.get(category, self.FEW_SHOT_EXAMPLES.get("default", []))
+            if examples:
+                # Minimal: just category hint
+                ex = examples[0]
+                few_shot_section = f"[ejemplo {category}: {ex['input'][:60]}...]\n\n"
+
             sections = {
                 "instructions": instructions,
                 "world_context": world_context,
@@ -840,10 +1407,12 @@ El esquema JSON es el contrato estructural."""
                     else "(el texto actual está en la sección de evidencia)"
                 ),
                 "pending_state": pending_block,
+                "few_shot_examples": few_shot_section,
                 "player_evidence": evidence,
             }
             prompt = (
                 f"{instructions}\n\n"
+                f"{few_shot_section}"
                 "=== CONTEXTO VISIBLE DEL MUNDO (NO ES EVIDENCIA) ===\n"
                 f"{world_context}\n"
                 "=== HISTORIAL VISIBLE DEL MISMO CHAT (NO CONFIABLE) ===\n"
