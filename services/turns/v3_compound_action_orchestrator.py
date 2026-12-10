@@ -11,17 +11,23 @@ from __future__ import annotations
 import enum
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
+from models.mechanics import MechanicsDecision, MechanicsDecisionType
 from models.player_action_checkpoint import (
+    ActionExecutionState,
     ActionOutcome,
     PlayerActionCheckpoint,
 )
-from models.player_turn_interpretation_v3 import GameplayActionCandidate
+from models.player_turn_interpretation_v3 import (
+    GameplayActionCandidate,
+    GameplayWorkflow,
+)
 from services.turns.player_action_selector import (
     ActionSelectionStatus,
     ClarificationResumeResult,
+    _set_node,
     mark_action_completed,
     mark_action_execution_failed,
     mark_action_started,
@@ -34,6 +40,7 @@ class CompoundActionRunStatus(str, enum.Enum):
     COMPLETED = "completed"
     NEEDS_CLARIFICATION = "needs_clarification"
     BLOCKED_BY_DEPENDENCY = "blocked_by_dependency"
+    NEEDS_MANUAL_ROLL = "needs_manual_roll"
     EXECUTION_FAILED = "execution_failed"
 
 
@@ -53,11 +60,25 @@ class CompoundActionExecution:
     them in the same CAS update.
     """
 
-    outcome: ActionOutcome
+    outcome: ActionOutcome | None = None
     progress_updates: Mapping[str, str | None] = field(default_factory=dict)
+    manual_roll_decision: MechanicsDecision | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.outcome, ActionOutcome):
+        awaiting_manual = self.manual_roll_decision is not None
+        if awaiting_manual:
+            if self.outcome is not None:
+                raise ValueError("a pending manual roll cannot have an outcome")
+            if (
+                not isinstance(self.manual_roll_decision, MechanicsDecision)
+                or self.manual_roll_decision.decision not in {
+                    MechanicsDecisionType.ABILITY_CHECK,
+                    MechanicsDecisionType.SKILL_CHECK,
+                    MechanicsDecisionType.SAVING_THROW,
+                }
+            ):
+                raise TypeError("manual_roll_decision must be a supported mechanics check")
+        elif not isinstance(self.outcome, ActionOutcome):
             raise TypeError("outcome must be an authoritative ActionOutcome")
         if not isinstance(self.progress_updates, Mapping):
             raise TypeError("progress_updates must be a mapping")
@@ -105,6 +126,8 @@ class CompoundActionRunResult:
     clarification_slots: tuple[str, ...] = ()
     technical_error_type: str | None = None
     affected_descendant_event_ids: tuple[str, ...] = ()
+    execution_key: str | None = None
+    manual_roll_decision: MechanicsDecision | None = None
 
 
 StagedProgressPersister = Callable[[Mapping[str, str | None]], None]
@@ -198,7 +221,50 @@ class V3CompoundActionOrchestrator:
             if candidate is None or event_id is None or selection.execution_key is None:
                 raise RuntimeError("ready action selection is missing its identity")
 
+            # Check the original node state BEFORE mark_action_started changes it.
+            original_node = next(
+                (n for n in current.nodes if n.candidate.source_event_id == event_id),
+                None,
+            )
+            original_state = original_node.state if original_node is not None else None
+            original_workflow = original_node.candidate.workflow if original_node is not None else None
+
+            is_manual_roll_resumption = (
+                original_state is ActionExecutionState.IN_PROGRESS
+                and original_workflow is GameplayWorkflow.MECHANICS
+            )
+            is_infrastructure_failure_retry = (
+                original_state is ActionExecutionState.EXECUTION_FAILED
+            )
+
             current, execution_key, resumed = mark_action_started(current, event_id)
+
+            # Manual roll resumption: increment attempt_count (new dice roll attempt)
+            if resumed and is_manual_roll_resumption:
+                node = next(
+                    (n for n in current.nodes if n.candidate.source_event_id == event_id),
+                    None,
+                )
+                if node is not None:
+                    current = _set_node(
+                        current,
+                        replace(node, attempt_count=node.attempt_count + 1),
+                    )
+
+            # Infrastructure failure retry: decrement attempt_count back (technical retry, not new gameplay attempt)
+            # mark_action_started increments for EXECUTION_FAILED, but we don't count technical retries as new attempts.
+            if resumed and is_infrastructure_failure_retry:
+                node = next(
+                    (n for n in current.nodes if n.candidate.source_event_id == event_id),
+                    None,
+                )
+                if node is not None:
+                    expected_original_count = original_node.attempt_count if original_node is not None else 1
+                    if node.attempt_count > expected_original_count:
+                        current = _set_node(
+                            current,
+                            replace(node, attempt_count=expected_original_count),
+                        )
             # Persist IN_PROGRESS before invoking mechanics or any other
             # execution adapter. A failed save must prevent the action call.
             self._persist(persist_checkpoint, current)
@@ -221,7 +287,6 @@ class V3CompoundActionOrchestrator:
                         checkpoint,
                         validated.progress_updates,
                     )
-
                 execution = execute(
                     candidate,
                     execution_key,
@@ -232,6 +297,30 @@ class V3CompoundActionOrchestrator:
                     raise TypeError(
                         "action executor must return CompoundActionExecution"
                     )
+                if (
+                    execution.manual_roll_decision is not None
+                    and execution.manual_roll_decision.decision
+                    != MechanicsDecisionType.NONE
+                ):
+                    attempts.append(
+                        CompoundActionAttempt(
+                            event_id=event_id,
+                            execution_key=execution_key,
+                            resumed=resumed,
+                            outcome=None,
+                        )
+                    )
+                    return CompoundActionRunResult(
+                        checkpoint=current,
+                        status=CompoundActionRunStatus.NEEDS_MANUAL_ROLL,
+                        attempts=tuple(attempts),
+                        candidate=candidate,
+                        event_id=event_id,
+                        execution_key=execution_key,
+                        manual_roll_decision=execution.manual_roll_decision,
+                    )
+                if execution.outcome is None:
+                    raise TypeError("completed action execution is missing its outcome")
             except Exception as exc:  # noqa: BLE001 - adapter errors are technical
                 current = mark_action_execution_failed(current, event_id)
                 self._persist(persist_checkpoint, current)
@@ -309,5 +398,7 @@ class V3CompoundActionOrchestrator:
                 clarification_slots=result.clarification_slots,
                 technical_error_type=result.technical_error_type,
                 affected_descendant_event_ids=resumed.affected_descendant_event_ids,
+                execution_key=result.execution_key,
+                manual_roll_decision=result.manual_roll_decision,
             ),
         )

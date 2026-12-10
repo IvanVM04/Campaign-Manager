@@ -45,6 +45,7 @@ from services.turns.v3_action_preview_service import (
     V3ActionPreviewService,
 )
 from services.turns.v3_compound_action_runtime import (
+    CompoundActionRunStatus,
     V3CompoundActionRuntime,
     V3CompoundRuntimeError,
 )
@@ -340,6 +341,99 @@ class DurableTurnExecutionService:
         return DurableTurnResultMapper.clarification_result(record, pending)
 
 
+    def resume_v3_action_clarification(
+        self,
+        record: TurnResolutionRecord,
+        pending_state: dict,
+        answer: str,
+        *,
+        defer_narration: bool,
+        answer_external_turn_id: str | None = None,
+    ):
+        """Resume one persisted V3 target clarification on its original action node."""
+        pending = (
+            pending_state.get("v3_action_clarification")
+            if isinstance(pending_state, dict)
+            else None
+        )
+        if (
+            not isinstance(record, TurnResolutionRecord)
+            or not isinstance(pending, dict)
+            or not isinstance(record.idempotency_key, str)
+            or not record.idempotency_key
+            or not isinstance(answer, str)
+            or not answer.strip()
+        ):
+            raise DurableNativeTurnError("v3 clarification state is invalid")
+        if record.lifecycle_state != "awaiting_input":
+            raise DurableNativeTurnError("v3 clarification is no longer pending")
+        if pending.get("context_revision") != record.context_revision:
+            raise DurableNativeTurnError("v3 clarification context identity is invalid")
+        return self._play_turn_locked(
+            record.player_input,
+            idempotency_key=record.idempotency_key,
+            adapter_namespace=record.adapter_namespace,
+            defer_narration=defer_narration,
+            dice_mode=pending_state.get("dice_mode", "automatic"),
+            conversation_id=record.conversation_id,
+            v3_clarification_response={
+                "event_id": pending.get("event_id"),
+                "challenge_id": pending.get("challenge_id"),
+                "question": pending.get("question"),
+                "context_revision": pending.get("context_revision"),
+                "clarification_slots": pending.get("clarification_slots"),
+                "answer": answer.strip(),
+                "history": pending_state.get("clarification_history", []),
+                "answer_external_turn_id": answer_external_turn_id,
+            },
+        )
+
+    def resume_v3_action_manual_roll(
+        self,
+        record: TurnResolutionRecord,
+        pending_state: dict,
+        rolls: tuple[int, ...],
+        *,
+        defer_narration: bool,
+        answer_external_turn_id: str | None = None,
+    ):
+        """Resume one V3 manual roll on the same staged action and execution key."""
+        pending = (
+            pending_state.get("v3_action_manual_roll")
+            if isinstance(pending_state, dict)
+            else None
+        )
+        if (
+            not isinstance(record, TurnResolutionRecord)
+            or not isinstance(pending, dict)
+            or not isinstance(record.idempotency_key, str)
+            or not record.idempotency_key
+            or record.lifecycle_state != "awaiting_input"
+            or not isinstance(rolls, tuple)
+            or not rolls
+            or len(rolls) != pending.get("count")
+            or pending.get("context_revision") != record.context_revision
+        ):
+            raise DurableNativeTurnError("v3 manual roll state is invalid")
+        return self._play_turn_locked(
+            record.player_input,
+            idempotency_key=record.idempotency_key,
+            adapter_namespace=record.adapter_namespace,
+            defer_narration=defer_narration,
+            dice_mode="manual",
+            conversation_id=record.conversation_id,
+            v3_manual_roll_response={
+                "event_id": pending.get("event_id"),
+                "execution_key": pending.get("execution_key"),
+                "challenge_id": pending.get("challenge_id"),
+                "context_revision": pending.get("context_revision"),
+                "decision": pending.get("decision"),
+                "history": pending_state.get("manual_roll_history", []),
+                "rolls": list(rolls),
+                "answer_external_turn_id": answer_external_turn_id,
+            },
+        )
+
     @staticmethod
     def _fingerprint(
         player_input: str,
@@ -476,6 +570,8 @@ class DurableTurnExecutionService:
         defer_narration: bool = False,
         dice_mode: str = "automatic",
         conversation_id: str | None = None,
+        v3_clarification_response: dict | None = None,
+        v3_manual_roll_response: dict | None = None,
     ):
         normalized = player_input.strip() if isinstance(player_input, str) else ""
         if not normalized:
@@ -545,23 +641,72 @@ class DurableTurnExecutionService:
                     return DurableTurnPreparationMapper.from_record(record) if defer_narration else self.narration_service.result_from_completed_record(record, turn, already_processed=True)
                 if record.lifecycle_state == "awaiting_input":
                     pending = json.loads(record.adjudication_json or "{}")
-                    if pending.get("manual_roll"):
-                        return self._manual_roll_result(record, pending["manual_roll"])
-                    clarification = pending.get("clarification")
-                    if isinstance(clarification, dict):
-                        return self._clarification_result(record, clarification)
-                    question = pending.get(
-                        "clarification_question",
-                        "Necesito una aclaración antes de resolver esa acción.",
-                    )
-                    return TurnResolutionResult(player_input=record.player_input, narrative=question)
+                    if (
+                        v3_clarification_response is None
+                        and v3_manual_roll_response is None
+                    ):
+                        if pending.get("manual_roll"):
+                            return self._manual_roll_result(record, pending["manual_roll"])
+                        clarification = pending.get("clarification")
+                        if isinstance(clarification, dict):
+                            return self._clarification_result(record, clarification)
+                        v3_pending = pending.get("v3_action_clarification")
+                        if isinstance(v3_pending, dict):
+                            return self._clarification_result(record, v3_pending)
+                        question = pending.get(
+                            "clarification_question",
+                            "Necesito una aclaración antes de resolver esa acción.",
+                        )
+                        return TurnResolutionResult(
+                            player_input=record.player_input,
+                            narrative=question,
+                        )
+                    if v3_manual_roll_response is not None:
+                        v3_pending = pending.get("v3_action_manual_roll")
+                        if (
+                            not isinstance(v3_pending, dict)
+                            or v3_pending.get("challenge_id")
+                            != v3_manual_roll_response.get("challenge_id")
+                            or v3_pending.get("event_id")
+                            != v3_manual_roll_response.get("event_id")
+                            or v3_pending.get("execution_key")
+                            != v3_manual_roll_response.get("execution_key")
+                        ):
+                            raise DurableNativeTurnError(
+                                "v3 action manual-roll challenge is stale"
+                            )
+                    else:
+                        if v3_clarification_response is None:
+                            raise DurableNativeTurnError(
+                                "v3 action clarification response is missing"
+                            )
+                        v3_pending = pending.get("v3_action_clarification")
+                        if not isinstance(v3_pending, dict):
+                            raise DurableNativeTurnError(
+                                "resolution is not awaiting a v3 action clarification"
+                            )
+                        if (
+                            v3_pending.get("challenge_id")
+                            != v3_clarification_response.get("challenge_id")
+                            or v3_pending.get("event_id")
+                            != v3_clarification_response.get("event_id")
+                        ):
+                            raise DurableNativeTurnError(
+                                "v3 action clarification challenge is stale"
+                            )
                 if record.lifecycle_state in {
                     "committed",
                     "narration_pending",
                     "accepted",
                     "planning",
                     "prepared",
-                }:
+                } or (
+                    record.lifecycle_state == "awaiting_input"
+                    and (
+                        v3_clarification_response is not None
+                        or v3_manual_roll_response is not None
+                    )
+                ):
                     pass
                 else:
                     raise DurableNativeTurnError(
@@ -615,6 +760,22 @@ class DurableTurnExecutionService:
 
         try:
             v3_action_outcomes: tuple[dict[str, object], ...] = ()
+            if v3_clarification_response is not None and (
+                record.context_revision != revision
+                or v3_clarification_response.get("context_revision") != revision
+            ):
+                raise DurableNativeTurnError(
+                    "campaign state changed while waiting for v3 clarification",
+                    code=DurableTurnErrorCode.STALE_CONTEXT,
+                )
+            if v3_manual_roll_response is not None and (
+                record.context_revision != revision
+                or v3_manual_roll_response.get("context_revision") != revision
+            ):
+                raise DurableNativeTurnError(
+                    "campaign state changed while waiting for v3 manual roll",
+                    code=DurableTurnErrorCode.STALE_CONTEXT,
+                )
             if resume_prepared:
                 if record.context_revision != revision:
                     with transaction("IMMEDIATE") as conn:
@@ -703,6 +864,26 @@ class DurableTurnExecutionService:
                                 recent_turns=recent,
                                 manual_mode=(dice_mode == "manual"),
                                 persist_checkpoint=persist_v3_checkpoint,
+                                manual_roll_event_id=(
+                                    v3_manual_roll_response.get("event_id")
+                                    if v3_manual_roll_response is not None
+                                    else None
+                                ),
+                                manual_rolls=(
+                                    tuple(v3_manual_roll_response["rolls"])
+                                    if v3_manual_roll_response is not None
+                                    else None
+                                ),
+                                clarification_event_id=(
+                                    v3_clarification_response.get("event_id")
+                                    if v3_clarification_response is not None
+                                    else None
+                                ),
+                                clarification_answer=(
+                                    v3_clarification_response.get("answer")
+                                    if v3_clarification_response is not None
+                                    else None
+                                ),
                             )
                         except V3CompoundRuntimeError as exc:
                             logger.error(
@@ -713,12 +894,161 @@ class DurableTurnExecutionService:
                                 "v3 compound action execution failed"
                             ) from exc
                         record = planning_record
-                        plan = compound.plan
-                        v3_action_outcomes = compound.action_outcomes
                         preview = replace(
                             preview,
                             checkpoint=compound.checkpoint,
                         )
+                        if compound.status is CompoundActionRunStatus.NEEDS_MANUAL_ROLL:
+                            if (
+                                compound.event_id is None
+                                or compound.manual_roll_execution_key is None
+                                or compound.manual_roll_decision is None
+                            ):
+                                raise DurableNativeTurnError(
+                                    "v3 manual-roll result is missing its action identity"
+                                )
+                            pending = self.build_manual_roll_request(
+                                record,
+                                compound.manual_roll_decision,
+                                context,
+                                revision,
+                            )
+                            pending.update({
+                                "event_id": compound.event_id,
+                                "execution_key": compound.manual_roll_execution_key,
+                                "context_revision": revision,
+                            })
+                            history = (
+                                list(v3_manual_roll_response.get("history", []))
+                                if v3_manual_roll_response is not None
+                                else []
+                            )
+                            adjudication = {
+                                "manual_roll": pending,
+                                "v3_action_manual_roll": pending,
+                                "dice_mode": "manual",
+                                "manual_roll_history": history,
+                            }
+                            if v3_manual_roll_response is not None:
+                                history.append({
+                                    "event_id": v3_manual_roll_response["event_id"],
+                                    "challenge_id": v3_manual_roll_response["challenge_id"],
+                                    "execution_key": v3_manual_roll_response["execution_key"],
+                                    "rolls": v3_manual_roll_response["rolls"],
+                                    "answer_external_turn_id": (
+                                        v3_manual_roll_response.get(
+                                            "answer_external_turn_id"
+                                        )
+                                    ),
+                                })
+                                adjudication["manual_roll_history"] = history
+                            with transaction("IMMEDIATE") as conn:
+                                self.resolution_repository.transition(
+                                    self._required_resolution_id(record),
+                                    "awaiting_input",
+                                    scope=self.scope,
+                                    expected_state="planning",
+                                    expected_lease_token=lease_token,
+                                    updates={
+                                        "context_revision": revision,
+                                        "adjudication_json": json.dumps(
+                                            adjudication,
+                                            ensure_ascii=False,
+                                            separators=(",", ":"),
+                                            sort_keys=True,
+                                        ),
+                                        "lease_token": None,
+                                        "lease_expires_at": None,
+                                    },
+                                    conn=conn,
+                                )
+                            saved = self._require_resolution_record(
+                                self.resolution_repository.get(
+                                    self._required_resolution_id(record),
+                                    scope=self.scope,
+                                )
+                            )
+                            return self._manual_roll_result(saved, pending)
+
+                        if compound.status is CompoundActionRunStatus.NEEDS_CLARIFICATION:
+                            if compound.event_id is None or not compound.clarification_slots:
+                                raise DurableNativeTurnError(
+                                    "v3 clarification result is missing its event identity"
+                                )
+                            question = preview_service.action_clarification_question(
+                                preview,
+                                compound.event_id,
+                                compound.clarification_slots,
+                            )
+                            next_pending = {
+                                "challenge_id": secrets.token_urlsafe(24),
+                                "context_revision": revision,
+                                "event_id": compound.event_id,
+                                "clarification_slots": list(
+                                    compound.clarification_slots
+                                ),
+                                "question": question,
+                            }
+                            history = (
+                                list(v3_clarification_response.get("history", []))
+                                if v3_clarification_response is not None
+                                else []
+                            )
+                            adjudication = {
+                                "v3_action_clarification": next_pending,
+                                "dice_mode": dice_mode,
+                            }
+                            if v3_clarification_response is not None:
+                                history.append({
+                                    "question": v3_clarification_response["question"],
+                                    "answer": v3_clarification_response["answer"],
+                                })
+                                adjudication.update({
+                                    "clarification_history": history,
+                                    "last_challenge_id": (
+                                        v3_clarification_response["challenge_id"]
+                                    ),
+                                    "last_answer": v3_clarification_response["answer"],
+                                    "last_answer_external_turn_id": (
+                                        v3_clarification_response.get(
+                                            "answer_external_turn_id"
+                                        )
+                                    ),
+                                })
+                            with transaction("IMMEDIATE") as conn:
+                                self.resolution_repository.transition(
+                                    self._required_resolution_id(record),
+                                    "awaiting_input",
+                                    scope=self.scope,
+                                    expected_state="planning",
+                                    expected_lease_token=lease_token,
+                                    updates={
+                                        "context_revision": revision,
+                                        "adjudication_json": json.dumps(
+                                            adjudication,
+                                            ensure_ascii=False,
+                                            separators=(",", ":"),
+                                            sort_keys=True,
+                                        ),
+                                        "lease_token": None,
+                                        "lease_expires_at": None,
+                                    },
+                                    conn=conn,
+                                )
+                            saved = self._require_resolution_record(
+                                self.resolution_repository.get(
+                                    self._required_resolution_id(record),
+                                    scope=self.scope,
+                                )
+                            )
+                            return self._clarification_result(saved, next_pending)
+                        aggregate_plan = compound.plan
+                        if aggregate_plan is None:
+                            raise DurableNativeTurnError(
+                                "v3 compound execution completed without an aggregate plan"
+                            )
+                        plan: TurnResolutionPlan = aggregate_plan
+                        v3_action_outcomes = compound.action_outcomes
                         v3_execution_used = True
 
                 if not v3_execution_used:
@@ -855,6 +1185,80 @@ class DurableTurnExecutionService:
                                         if v3_action_outcomes
                                         else {}
                                     ),
+                                    **(
+                                        {
+                                            "manual_roll": {
+                                                "event_id": v3_manual_roll_response["event_id"],
+                                                "challenge_id": v3_manual_roll_response["challenge_id"],
+                                                "execution_key": v3_manual_roll_response["execution_key"],
+                                                "count": len(v3_manual_roll_response["rolls"]),
+                                                "submitted_rolls": v3_manual_roll_response["rolls"],
+                                                "submitted_external_turn_id": (
+                                                    v3_manual_roll_response.get(
+                                                        "answer_external_turn_id"
+                                                    )
+                                                ),
+                                                "context_revision": (
+                                                    v3_manual_roll_response["context_revision"]
+                                                ),
+                                                "decision": v3_manual_roll_response["decision"],
+                                            },
+                                            "v3_action_manual_roll": {
+                                                "event_id": v3_manual_roll_response["event_id"],
+                                                "challenge_id": v3_manual_roll_response["challenge_id"],
+                                                "execution_key": v3_manual_roll_response["execution_key"],
+                                                "count": len(v3_manual_roll_response["rolls"]),
+                                                "submitted_rolls": v3_manual_roll_response["rolls"],
+                                                "submitted_external_turn_id": (
+                                                    v3_manual_roll_response.get(
+                                                        "answer_external_turn_id"
+                                                    )
+                                                ),
+                                                "context_revision": (
+                                                    v3_manual_roll_response["context_revision"]
+                                                ),
+                                                "decision": v3_manual_roll_response["decision"],
+                                            },
+                                            "manual_roll_history": [
+                                                *v3_manual_roll_response.get("history", []),
+                                                {
+                                                    "event_id": v3_manual_roll_response["event_id"],
+                                                    "challenge_id": v3_manual_roll_response["challenge_id"],
+                                                    "execution_key": v3_manual_roll_response["execution_key"],
+                                                    "rolls": v3_manual_roll_response["rolls"],
+                                                    "answer_external_turn_id": (
+                                                        v3_manual_roll_response.get(
+                                                            "answer_external_turn_id"
+                                                        )
+                                                    ),
+                                                },
+                                            ],
+                                        }
+                                        if v3_manual_roll_response is not None
+                                        else {}
+                                    ),
+                                    **(
+                                        {
+                                            "clarification_history": [
+                                                *v3_clarification_response.get(
+                                                    "history", []
+                                                ),
+                                                {
+                                                    "question": v3_clarification_response["question"],
+                                                    "answer": v3_clarification_response["answer"],
+                                                },
+                                            ],
+                                            "last_challenge_id": v3_clarification_response["challenge_id"],
+                                            "last_answer": v3_clarification_response["answer"],
+                                            "last_answer_external_turn_id": (
+                                                v3_clarification_response.get(
+                                                    "answer_external_turn_id"
+                                                )
+                                            ),
+                                        }
+                                        if v3_clarification_response is not None
+                                        else {}
+                                    ),
                                 },
                                 ensure_ascii=False,
                                 separators=(",", ":"),
@@ -974,7 +1378,14 @@ class DurableTurnExecutionService:
                 ):
                     self.resolution_repository.transition(
                         self._required_resolution_id(record),
-                        "accepted",
+                        (
+                            "awaiting_input"
+                            if (
+                                v3_clarification_response is not None
+                                or v3_manual_roll_response is not None
+                            )
+                            else "accepted"
+                        ),
                         scope=self.scope,
                         expected_state="planning",
                         expected_lease_token=lease_token,
@@ -982,9 +1393,13 @@ class DurableTurnExecutionService:
                             "lease_token": None,
                             "lease_expires_at": None,
                             "last_error_code": (
-                                "invalid_llm_proposal"
-                                if invalid_llm_proposal
-                                else "planning_failed"
+                                "v3_clarification_retryable"
+                                if v3_clarification_response is not None
+                                else (
+                                    "invalid_llm_proposal"
+                                    if invalid_llm_proposal
+                                    else "planning_failed"
+                                )
                             ),
                         },
                         conn=conn,
@@ -1005,12 +1420,21 @@ class DurableTurnExecutionService:
                     current = self.resolution_repository.get(
                         self._required_resolution_id(record), scope=self.scope, conn=conn
                     )
-                    if current is not None and current.lifecycle_state == "prepared":
+                    if current is not None and (
+                        current.lifecycle_state == "prepared"
+                        or (
+                            (
+                                v3_clarification_response is not None
+                                or v3_manual_roll_response is not None
+                            )
+                            and current.lifecycle_state == "awaiting_input"
+                        )
+                    ):
                         self.resolution_repository.transition(
                             self._required_resolution_id(record),
                             "rejected",
                             scope=self.scope,
-                            expected_state="prepared",
+                            expected_state=current.lifecycle_state,
                             updates={"last_error_code": rejection_code},
                             conn=conn,
                         )
