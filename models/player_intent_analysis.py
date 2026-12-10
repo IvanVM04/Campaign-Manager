@@ -70,6 +70,26 @@ class PlayerReportedOutcome(str, enum.Enum):
     UNCERTAIN = "uncertain"
 
 
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class IntentConfidence:
+    """Confidence scores for intent interpretation results."""
+    overall: float                    # 0.0-1.0 overall confidence
+    category_confidence: float        # confidence in utterance category
+    step_confidences: tuple[float, ...]  # per-step confidence
+    needs_clarification: bool
+    ambiguity_flags: tuple[str, ...]   # e.g., ["multiple_valid_actors", "unclear_recipient"]
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.overall <= 1.0:
+            raise ValueError("overall confidence must be in [0.0, 1.0]")
+        if not 0.0 <= self.category_confidence <= 1.0:
+            raise ValueError("category_confidence must be in [0.0, 1.0]")
+        for c in self.step_confidences:
+            if not 0.0 <= c <= 1.0:
+                raise ValueError("step_confidences must be in [0.0, 1.0]")
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class IntentStep:
     index: int
@@ -115,6 +135,7 @@ class PlayerIntentAnalysis:
     clarification_question: str | None = None
     schema_version: int = 1
     relation_claims: tuple[SemanticRelationClaim, ...] = ()
+    confidence: IntentConfidence | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -305,6 +326,14 @@ class PlayerIntentAnalysis:
             payload["relation_claims"] = [
                 claim.to_dict() for claim in self.relation_claims
             ]
+        if self.confidence is not None:
+            payload["confidence"] = {
+                "overall": self.confidence.overall,
+                "category_confidence": self.confidence.category_confidence,
+                "step_confidences": list(self.confidence.step_confidences),
+                "needs_clarification": self.confidence.needs_clarification,
+                "ambiguity_flags": list(self.confidence.ambiguity_flags),
+            }
         return payload
 
     def to_json(self) -> str:
@@ -440,6 +469,16 @@ class PlayerIntentAnalysis:
                 SemanticRelationClaim.from_payload(item, evidence_text=evidence)
                 for item in raw_claims
             )
+        confidence = None
+        if "confidence" in payload and payload["confidence"] is not None:
+            conf_data = payload["confidence"]
+            confidence = IntentConfidence(
+                overall=conf_data["overall"],
+                category_confidence=conf_data["category_confidence"],
+                step_confidences=tuple(conf_data["step_confidences"]),
+                needs_clarification=conf_data["needs_clarification"],
+                ambiguity_flags=tuple(conf_data["ambiguity_flags"]),
+            )
         return cls(
             category=_enum(UtteranceCategory, payload["category"]),
             steps=tuple(steps),
@@ -448,6 +487,7 @@ class PlayerIntentAnalysis:
             clarification_question=payload["clarification_question"],
             schema_version=version,
             relation_claims=relation_claims,
+            confidence=confidence,
         )
 
     @classmethod

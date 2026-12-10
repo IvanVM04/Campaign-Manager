@@ -30,6 +30,11 @@ from services.turns.intent_interpreter import (
     IntentInterpreter,
     IntentInterpreterError,
 )
+from services.turns.intent_feedback import (
+    IntentFeedbackCollector,
+    FeedbackRecord,
+    get_feedback_collector,
+)
 from services.turns.mechanics_adjudicator import (
     MechanicsAdjudicator,
     MechanicsAdjudicatorError,
@@ -57,6 +62,8 @@ __all__ = [
     "DurableTurnPreparationMapper",
     "DurableTurnPreparedCommitService",
     "DurableTurnResultMapper",
+    "FeedbackRecord",
+    "IntentFeedbackCollector",
     "IntentInterpretationResult",
     "IntentInterpreter",
     "IntentInterpreterError",
@@ -67,4 +74,5 @@ __all__ = [
     "TurnResolutionPlan",
     "TurnResolutionService",
     "TurnResolutionServiceError",
+    "get_feedback_collector",
 ]
