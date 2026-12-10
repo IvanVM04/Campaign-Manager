@@ -475,11 +475,11 @@ def test_native_v3_manual_roll_pauses_and_resumes_same_staged_action(
     )
 
     # Create player character "Mira" if not exists
-    from repositories.character_repository import CharacterRepository
-    from repositories.entity_repository import EntityRepository
+    from database import get_conn
     from models.character_state import CharacterState
     from models.entity import Entity
-    from database import get_conn
+    from repositories.character_repository import CharacterRepository
+    from repositories.entity_repository import EntityRepository
 
     character = CharacterRepository().get_character(8, campaign_id=1)
     if character is None:
