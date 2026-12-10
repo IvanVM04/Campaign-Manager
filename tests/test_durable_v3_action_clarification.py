@@ -224,7 +224,11 @@ def test_v3_target_clarification_resume_rejects_invalid_durable_identity(invalid
     elif invalid_case == "stale_context_revision":
         pending["v3_action_clarification"]["context_revision"] = 12
 
-    with pytest.raises(DurableNativeTurnError, match="v3 clarification state is invalid"):
+    expected_error = {
+        "wrong_lifecycle_state": "v3 clarification is no longer pending",
+        "stale_context_revision": "v3 clarification context identity is invalid",
+    }.get(invalid_case, "v3 clarification state is invalid")
+    with pytest.raises(DurableNativeTurnError, match=expected_error):
         execution.resume_v3_action_clarification(
             record,
             pending,
