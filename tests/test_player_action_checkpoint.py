@@ -566,3 +566,130 @@ def test_checkpoint_progress_rejects_skipping_attempt_counts_during_manual_resum
     with pytest.raises(ValueError, match="attempt count is not monotonic"):
         _checkpoint(invalid_node).validate_progress_from(_checkpoint(previous_node))
 
+
+@pytest.mark.parametrize(
+    ("candidate", "state", "attempts", "slots", "message"),
+    [
+        (
+            _candidate(processing=GameplayProcessingState.PENDING),
+            ActionExecutionState.IN_PROGRESS,
+            1,
+            (),
+            "candidate and checkpoint processing states must match",
+        ),
+        (
+            _candidate(processing=GameplayProcessingState.AWAITING_INPUT),
+            ActionExecutionState.AWAITING_INPUT,
+            0,
+            ("target",),
+            "awaiting-input candidate must require clarification",
+        ),
+        (
+            _candidate(),
+            ActionExecutionState.PENDING,
+            0,
+            ("target",),
+            "clarification slots are only valid while awaiting input",
+        ),
+        (
+            _candidate(
+                eligibility=GameplayActionEligibility.INELIGIBLE,
+                reason=GameplayActionReason.UNSUPPORTED_ACTION,
+            ),
+            ActionExecutionState.PENDING,
+            0,
+            (),
+            "ineligible candidates must be skipped",
+        ),
+        (
+            _candidate(
+                eligibility=GameplayActionEligibility.REQUIRES_CLARIFICATION,
+                reason=GameplayActionReason.CLARIFICATION_REQUIRED,
+                workflow=GameplayWorkflow.CLARIFICATION,
+            ),
+            ActionExecutionState.PENDING,
+            0,
+            (),
+            "clarification candidates must await input",
+        ),
+        (
+            _candidate(
+                eligibility=GameplayActionEligibility.BLOCKED_BY_DEPENDENCY,
+                reason=GameplayActionReason.DEPENDENCY_PENDING,
+                unlock=GameplayUnlockCondition.DEPENDENCY_SUCCESS,
+                processing=GameplayProcessingState.ADJUDICATING,
+                dependencies=("event_previous",),
+            ),
+            ActionExecutionState.IN_PROGRESS,
+            1,
+            (),
+            "started and resolved actions must be eligible",
+        ),
+        (
+            _candidate(processing=GameplayProcessingState.BLOCKED),
+            ActionExecutionState.SKIPPED,
+            0,
+            (),
+            "skipped actions must be ineligible",
+        ),
+    ],
+)
+def test_checkpoint_node_rejects_inconsistent_candidate_and_execution_states(
+    candidate,
+    state,
+    attempts,
+    slots,
+    message,
+):
+    with pytest.raises(ValueError, match=message):
+        _node(
+            candidate,
+            state=state,
+            attempts=attempts,
+            slots=slots,
+        )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "error", "message"),
+    [
+        ({"candidate": "not-a-candidate"}, TypeError, "GameplayActionCandidate"),
+        ({"state": "in_progress"}, TypeError, "ActionExecutionState"),
+    ],
+)
+def test_checkpoint_node_rejects_noncanonical_candidate_and_state_types(
+    overrides,
+    error,
+    message,
+):
+    with pytest.raises(error, match=message):
+        _node(**overrides)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("actor.text", 123),
+        ("actor.kind_hint", 123),
+        ("dependency_event_ids", "not-an-array"),
+        ("resolved_references", "not-an-array"),
+    ],
+)
+def test_checkpoint_decoder_rejects_malformed_nested_candidate_fields(field, value):
+    checkpoint = _checkpoint(_node())
+    payload = checkpoint.to_dict()
+    candidate = payload["nodes"][0]["candidate"]
+
+    if field.startswith("actor."):
+        candidate["actor"][field.split(".", 1)[1]] = value
+    else:
+        candidate[field] = value
+
+    with pytest.raises(ActionCheckpointValidationError):
+        PlayerActionCheckpoint.from_payload(payload)
+
+
+def test_checkpoint_progress_rejects_non_checkpoint_previous_value():
+    with pytest.raises(TypeError, match="previous must be a PlayerActionCheckpoint"):
+        _checkpoint(_node()).validate_progress_from(None)
+
