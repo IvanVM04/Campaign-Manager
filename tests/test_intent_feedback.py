@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -178,7 +176,7 @@ class TestIntentFeedbackCollector:
 
     def test_init_creates_database(self, temp_db):
         """Test that initialization creates the database and tables."""
-        collector = IntentFeedbackCollector(db_path=temp_db)
+        IntentFeedbackCollector(db_path=temp_db)
         assert Path(temp_db).exists()
 
         # Verify tables exist by querying

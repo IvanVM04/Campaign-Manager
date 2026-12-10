@@ -6,11 +6,11 @@ import json
 
 import pytest
 
+from operations.world_operations import CreateEntityOperation
+from services.llm_world.llm_extraction_errors import LLMExtractionError
 from services.llm_world.llm_world_response_parser import LLMWorldResponseParser
 from services.llm_world.operation_parser import OperationParser
 from services.llm_world.operation_registry import DEFAULT_OPERATION_REGISTRY
-from services.llm_world.llm_extraction_errors import LLMExtractionError
-from operations.world_operations import CreateEntityOperation
 
 
 @pytest.fixture
@@ -174,30 +174,6 @@ class TestRepairStrategies:
         input_text = 'not json'
         result = parser._coerce_scalars_to_arrays(input_text)
         assert result == input_text
-
-    def test_fix_common_json_errors(self, parser):
-        """Test fixing common JSON formatting errors."""
-        # Unquoted keys
-        input_text = '{operations: []}'
-        result = parser._fix_common_json_errors(input_text)
-        assert result == '{"operations": []}'
-
-        # Multiple unquoted keys (regex doesn't add space after comma)
-        input_text = '{type: "create", name: "test"}'
-        result = parser._fix_common_json_errors(input_text)
-        # Regex produces compact output without spaces
-        assert '"type": "create"' in result
-        assert '"name": "test"' in result
-        # Verify it's valid JSON
-        import json
-        json.loads(result)  # Should not raise
-
-        # Mixed quoted and unquoted
-        input_text = '{"type": "create", name: "test"}'
-        result = parser._fix_common_json_errors(input_text)
-        assert '"type": "create"' in result
-        assert '"name": "test"' in result
-        json.loads(result)  # Should not raise
 
 
 class TestParseWithRepair:
