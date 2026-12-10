@@ -25,15 +25,15 @@ from services.turns.durable_turn_prepared_commit_service import (
     DurableTurnPreparedCommitService,
 )
 from services.turns.durable_turn_result_mapper import DurableTurnResultMapper
+from services.turns.intent_feedback import (
+    FeedbackRecord,
+    IntentFeedbackCollector,
+    get_feedback_collector,
+)
 from services.turns.intent_interpreter import (
     IntentInterpretationResult,
     IntentInterpreter,
     IntentInterpreterError,
-)
-from services.turns.intent_feedback import (
-    IntentFeedbackCollector,
-    FeedbackRecord,
-    get_feedback_collector,
 )
 from services.turns.mechanics_adjudicator import (
     MechanicsAdjudicator,

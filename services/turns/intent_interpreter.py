@@ -5,6 +5,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from time import perf_counter
+from typing import ClassVar
 
 from models.intent_validation_diagnostics import IntentAnalysisValidationError
 from models.pending_intent_correction import (

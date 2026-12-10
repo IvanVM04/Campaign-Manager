@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 from operations.character_operations import CharacterOperation
 from operations.turn_operations import TurnOperation
@@ -56,7 +56,7 @@ class LLMWorldResponseParser:
 
 
     # --- Repair Strategies ---
-    REPAIR_STRATEGIES: list[str] = [
+    REPAIR_STRATEGIES: ClassVar[list[str]] = [
         "strip_markdown_code_fences",
         "fix_trailing_commas",
         "coerce_scalars_to_arrays",
@@ -95,9 +95,8 @@ class LLMWorldResponseParser:
         """Convert scalar operation to array: {"type": "x"} -> {"operations": [{"type": "x"}]}."""
         try:
             parsed = json.loads(response)
-            if isinstance(parsed, dict) and "operations" not in parsed:
-                if "type" in parsed:
-                    return json.dumps({"operations": [parsed]})
+            if isinstance(parsed, dict) and "operations" not in parsed and "type" in parsed:
+                return json.dumps({"operations": [parsed]})
         except json.JSONDecodeError:
             pass
         return response
@@ -119,7 +118,7 @@ class LLMWorldResponseParser:
             except LLMExtractionError as e:
                 last_error = e
                 continue
-            except Exception as e:
+            except (json.JSONDecodeError, ValueError, TypeError, re.error) as e:
                 last_error = LLMExtractionError(f"Repair strategy {strategy_name} failed: {e}")
                 continue
 
