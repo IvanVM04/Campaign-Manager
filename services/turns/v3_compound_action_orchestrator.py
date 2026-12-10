@@ -258,11 +258,13 @@ class V3CompoundActionOrchestrator:
                     (n for n in current.nodes if n.candidate.source_event_id == event_id),
                     None,
                 )
-                if node is not None and node.attempt_count > original_node.attempt_count if original_node else True:
-                    current = _set_node(
-                        current,
-                        replace(node, attempt_count=original_node.attempt_count if original_node else 1),
-                    )
+                if node is not None:
+                    expected_original_count = original_node.attempt_count if original_node is not None else 1
+                    if node.attempt_count > expected_original_count:
+                        current = _set_node(
+                            current,
+                            replace(node, attempt_count=expected_original_count),
+                        )
             # Persist IN_PROGRESS before invoking mechanics or any other
             # execution adapter. A failed save must prevent the action call.
             self._persist(persist_checkpoint, current)
