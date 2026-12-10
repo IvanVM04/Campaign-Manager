@@ -687,13 +687,8 @@ def test_v3_manual_roll_resume_rejects_invalid_durable_identity(invalid_case):
     elif invalid_case == "missing_pending_state":
         pending = {}
     elif invalid_case == "empty_idempotency_key":
-        record = TurnResolutionRecord(
-            player_input=record.player_input,
-            idempotency_key="",
-            request_fingerprint="fingerprint",
-            lifecycle_state="awaiting_input",
-            context_revision=7,
-        )
+        # Simulate a corrupted legacy row that bypassed the dataclass contract.
+        object.__setattr__(record, "idempotency_key", "")
     elif invalid_case == "wrong_lifecycle_state":
         record = TurnResolutionRecord(
             player_input=record.player_input,
