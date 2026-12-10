@@ -637,3 +637,88 @@ def test_native_v3_manual_roll_pauses_and_resumes_same_staged_action(
     assert interpreter_provider.call_count == 1
     assert planning_calls == [("Yo intento abrir la puerta", None), ("Yo intento abrir la puerta", (15,))]
     assert len(narrative_calls) == 1
+
+
+@pytest.mark.parametrize(
+    "invalid_case",
+    [
+        "wrong_record_type",
+        "missing_pending_state",
+        "empty_idempotency_key",
+        "wrong_lifecycle_state",
+        "non_tuple_rolls",
+        "empty_rolls",
+        "wrong_roll_count",
+        "stale_context_revision",
+    ],
+)
+def test_v3_manual_roll_resume_rejects_invalid_durable_identity(invalid_case):
+    from types import SimpleNamespace
+
+    from models.turn_resolution_record import TurnResolutionRecord
+
+    service, _, _ = service_with_fake_models()
+    execution = service.execution_service
+    record = TurnResolutionRecord(
+        player_input="Abro la puerta",
+        idempotency_key="v3-manual-resume-001",
+        request_fingerprint="fingerprint",
+        lifecycle_state="awaiting_input",
+        context_revision=7,
+    )
+    pending = {
+        "v3_action_manual_roll": {
+            "event_id": "event_open",
+            "execution_key": "a" * 64,
+            "challenge_id": "challenge",
+            "count": 1,
+            "context_revision": 7,
+            "decision": {"decision": "skill_check"},
+        }
+    }
+    rolls = (15,)
+
+    if invalid_case == "wrong_record_type":
+        record = SimpleNamespace(
+            idempotency_key=record.idempotency_key,
+            lifecycle_state=record.lifecycle_state,
+            context_revision=record.context_revision,
+        )
+    elif invalid_case == "missing_pending_state":
+        pending = {}
+    elif invalid_case == "empty_idempotency_key":
+        record = TurnResolutionRecord(
+            player_input=record.player_input,
+            idempotency_key="",
+            request_fingerprint="fingerprint",
+            lifecycle_state="awaiting_input",
+            context_revision=7,
+        )
+    elif invalid_case == "wrong_lifecycle_state":
+        record = TurnResolutionRecord(
+            player_input=record.player_input,
+            idempotency_key=record.idempotency_key,
+            request_fingerprint="fingerprint",
+            lifecycle_state="planning",
+            context_revision=7,
+            attempt_count=1,
+            lease_token="lease",
+            lease_expires_at="2099-01-01T00:00:00+00:00",
+        )
+    elif invalid_case == "non_tuple_rolls":
+        rolls = [15]
+    elif invalid_case == "empty_rolls":
+        rolls = ()
+    elif invalid_case == "wrong_roll_count":
+        pending["v3_action_manual_roll"]["count"] = 2
+    elif invalid_case == "stale_context_revision":
+        pending["v3_action_manual_roll"]["context_revision"] = 8
+
+    with pytest.raises(DurableNativeTurnError, match="v3 manual roll state is invalid"):
+        execution.resume_v3_action_manual_roll(
+            record,
+            pending,
+            rolls,
+            defer_narration=True,
+        )
+
