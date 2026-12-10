@@ -1021,7 +1021,7 @@ El esquema JSON es el contrato estructural."""
         text = evidence.lower().strip()
 
         # Question patterns
-        if text.startswith(("¿", "?")) or text.startswith(("que ", "qué ", "quien ", "quién ", "como ", "cómo ", "donde ", "dónde ", "cuando ", "cuándo ", "por que ", "por qué ", "cual ", "cuál ")):
+        if text.startswith(("?", "?", "que ", "qué ", "quien ", "quién ", "como ", "cómo ", "donde ", "dónde ", "cuando ", "cuándo ", "por que ", "por qué ", "cual ", "cuál ")):
             return "question"
 
         # Dialogue patterns - quoted speech or communication verbs
