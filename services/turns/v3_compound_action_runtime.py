@@ -315,6 +315,7 @@ class V3CompoundActionRuntime:
                 or candidate.reason.value not in {
                     "unresolved_reference",
                     "ambiguous_reference",
+                    "clarification_required",
                 }
             ):
                 return False

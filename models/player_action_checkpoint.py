@@ -557,7 +557,30 @@ class PlayerActionCheckpoint:
                 }
                 and new.state is ActionExecutionState.IN_PROGRESS
             ):
+                # First attempt or retry after infrastructure failure
                 expected_attempts += 1
+            elif (
+                old.state is ActionExecutionState.IN_PROGRESS
+                and new.state is ActionExecutionState.IN_PROGRESS
+            ):
+                # IN_PROGRESS -> IN_PROGRESS can be either:
+                # 1. Staged progress persistence (attempt_count unchanged)
+                # 2. Manual roll resumption (attempt_count + 1, only for MECHANICS workflow)
+                if new.attempt_count == old.attempt_count:
+                    # Progress update - allowed
+                    expected_attempts = old.attempt_count
+                elif new.attempt_count == old.attempt_count + 1:
+                    # Manual roll resumption - only allowed for MECHANICS workflow
+                    if not (
+                        old.candidate.workflow is GameplayWorkflow.MECHANICS
+                        and new.candidate.workflow is GameplayWorkflow.MECHANICS
+                    ):
+                        raise ValueError(
+                            "attempt count increment only allowed for MECHANICS workflow"
+                        )
+                    expected_attempts = old.attempt_count + 1
+                else:
+                    raise ValueError("checkpoint action attempt count is not monotonic")
             if new.attempt_count != expected_attempts:
                 raise ValueError("checkpoint action attempt count is not monotonic")
             if old.state in {
