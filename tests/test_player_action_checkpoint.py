@@ -512,3 +512,57 @@ def test_checkpoint_progress_cannot_rebind_v2_interpretation_or_schema():
     schema_changed = replace(previous, schema_version=1, interpretation_json=None)
     with pytest.raises(ValueError, match="identity cannot change"):
         schema_changed.validate_progress_from(previous)
+
+
+def _in_progress_node(*, workflow=GameplayWorkflow.MECHANICS, attempts=1):
+    return _node(
+        _candidate(
+            workflow=workflow,
+            processing=GameplayProcessingState.ADJUDICATING,
+        ),
+        state=ActionExecutionState.IN_PROGRESS,
+        attempts=attempts,
+    )
+
+
+def test_checkpoint_progress_allows_staged_update_without_counting_a_new_attempt():
+    previous_node = _in_progress_node(attempts=1)
+    current_node = _in_progress_node(attempts=1)
+
+    _checkpoint(current_node).validate_progress_from(_checkpoint(previous_node))
+
+
+def test_checkpoint_progress_allows_manual_roll_resume_for_mechanics_workflow():
+    previous_node = _in_progress_node(
+        workflow=GameplayWorkflow.MECHANICS,
+        attempts=1,
+    )
+    resumed_node = _in_progress_node(
+        workflow=GameplayWorkflow.MECHANICS,
+        attempts=2,
+    )
+
+    _checkpoint(resumed_node).validate_progress_from(_checkpoint(previous_node))
+
+
+def test_checkpoint_progress_rejects_manual_roll_resume_for_non_mechanics_workflow():
+    previous_node = _in_progress_node(
+        workflow=GameplayWorkflow.DIALOGUE,
+        attempts=1,
+    )
+    resumed_node = _in_progress_node(
+        workflow=GameplayWorkflow.DIALOGUE,
+        attempts=2,
+    )
+
+    with pytest.raises(ValueError, match="only allowed for MECHANICS workflow"):
+        _checkpoint(resumed_node).validate_progress_from(_checkpoint(previous_node))
+
+
+def test_checkpoint_progress_rejects_skipping_attempt_counts_during_manual_resume():
+    previous_node = _in_progress_node(attempts=1)
+    invalid_node = _in_progress_node(attempts=3)
+
+    with pytest.raises(ValueError, match="attempt count is not monotonic"):
+        _checkpoint(invalid_node).validate_progress_from(_checkpoint(previous_node))
+
