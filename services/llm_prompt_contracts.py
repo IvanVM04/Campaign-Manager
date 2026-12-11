@@ -34,10 +34,10 @@ def render_untrusted_text(value: str) -> str:
     # Keep common chat-control and template markers from appearing verbatim in
     # dynamic text while preserving the original value after JSON decoding.
     return (
-        rendered.replace("<", r"\\u003c")
-        .replace(">", r"\\u003e")
-        .replace("{", r"\\u007b")
-        .replace("}", r"\\u007d")
+        rendered.replace("<", r"\u003c")
+        .replace(">", r"\u003e")
+        .replace("{", r"\u007b")
+        .replace("}", r"\u007d")
     )
 
 
