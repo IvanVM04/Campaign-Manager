@@ -56,7 +56,7 @@ PR #312 adds a reversible prompt representation for dynamic values and regressio
 
 - render_untrusted_text serializes one untrusted value as a JSON string.
 - render_untrusted_json preserves typed JSON structure while safely encoding its string keys and values.
-- JSON escaping prevents embedded newlines and quotes from becoming new prompt sections. Common chat-control and template marker characters (<, >, {, }) are represented through reversible JSON Unicode escapes.
+- JSON escaping prevents embedded newlines and quotes from becoming new prompt sections. Common chat-control and template marker characters (<, >, {, }, =) are represented through reversible JSON Unicode escapes. A unique static boundary separates trusted instructions from the dynamic-data suffix; v3 shadow parsing validates section markers only after that boundary.
 - A consumer that decodes the JSON recovers the exact original characters. The application does not strip, normalize, paraphrase or discard player evidence to make it “safe”.
 - Prompt budgets account for the encoded representation. Context compaction targets the named context section and does not rewrite matching text in the authoritative intent analysis.
 
