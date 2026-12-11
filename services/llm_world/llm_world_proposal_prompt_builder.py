@@ -56,7 +56,7 @@ class LLMWorldProposalPromptBuilder:
         label = section_labels.get(section)
         if label is None:
             raise ValueError("unknown untrusted prompt context section")
-        marker = label + ":\\n"
+        marker = label + ":\n"
         marker_index = prompt.find(marker)
         if marker_index < 0:
             return prompt
