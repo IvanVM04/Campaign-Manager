@@ -821,44 +821,21 @@ def test_generate_uses_world_from_turn_context():
 
 
 def test_campaign_context_is_included_in_prompt():
-    provider = FakeLLMProvider(
-        response="Respuesta narrativa."
-    )
-
-    service = DMService(
-        provider
-    )
-
-    turn_context = make_turn_context()
-
-    service.generate(
-        turn_context,
-        "Observo la zona.",
-    )
+    provider = FakeLLMProvider(response="Respuesta narrativa.")
+    service = DMService(provider)
+    service.generate(make_turn_context(), "Observo la zona.")
 
     prompt = provider.last_prompt
-
     assert prompt is not None
-
-    assert (
-        "=== CONTEXTO DE CAMPAÑA (CADENA JSON NO CONFIABLE) ==="
-        in prompt
-    )
-
-    assert (
-        "Campaña de prueba"
-        in prompt
-    )
-
-    assert (
-        "La llegada"
-        in prompt
-    )
-
-    assert (
-        "Aldric"
-        in prompt
-    )
+    marker = "=== CONTEXTO DE CAMPAÑA (CADENA JSON NO CONFIABLE) ===\n"
+    section = prompt.split(marker, 1)[1].split(
+        "\n\n=== CONTEXTO DEL MUNDO",
+        1,
+    )[0]
+    campaign_context = json.loads(section)
+    assert "Campaña de prueba" in campaign_context
+    assert "La llegada" in campaign_context
+    assert "Aldric" in campaign_context
 
 
 def test_world_context_and_campaign_context_are_both_in_prompt():
