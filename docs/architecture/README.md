@@ -6,6 +6,7 @@ This index separates active technical contracts from dated architecture proposal
 
 - [Player understanding master roadmap — 2026-11-21](player-understanding-roadmap-2026-11-21.md): current NLU delivery ledger, reconciled through PR #310, with acceptance gates and mandatory merge-time synchronization.
 - [Intent prompt-builder boundary — 2026-12-11](intent-prompt-builder-boundary-2026-12-11.md): ownership of prompt templates, bounded context rendering and UTF-8 budgets after PR #310; records compatibility and evidence invariants.
+- [Intent response-validation boundary — 2026-12-11](intent-response-validation-boundary-2026-12-11.md): typed response validation and edit-only pending-correction protocol after PR #311, including safe diagnostics and durable compatibility.
 - [Player understanding target architecture — 2026-11-21](player-understanding-target-architecture-2026-11-21.md): intended v3 semantic graph, trust boundaries, action/fact split and staged migration.
 - [Player understanding delivery workflow — 2026-11-21](player-understanding-delivery-workflow-2026-11-21.md): required per-PR checklist and roadmap state lifecycle.
 - [V3 world facts durable commit — 2026-11-22](v3-world-facts-durable-commit-2026-11-22.md): independently gated world-fact evaluation, receipts and atomic prepared-proposal persistence.
