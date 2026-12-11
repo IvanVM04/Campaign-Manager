@@ -156,3 +156,82 @@ def test_durable_v3_target_clarification_pauses_resumes_same_node_and_replays(
     assert interpreter_provider.call_count == 1
     assert len(narrative_calls) == 1
     assert planning_evidence == [source]
+
+
+@pytest.mark.parametrize(
+    "invalid_case",
+    [
+        "wrong_record_type",
+        "missing_pending_state",
+        "empty_idempotency_key",
+        "non_text_answer",
+        "blank_answer",
+        "wrong_lifecycle_state",
+        "stale_context_revision",
+    ],
+)
+def test_v3_target_clarification_resume_rejects_invalid_durable_identity(invalid_case):
+    from types import SimpleNamespace
+
+    from models.turn_resolution_record import TurnResolutionRecord
+
+    service, _, _ = service_with_fake_models()
+    execution = service.execution_service
+    record = TurnResolutionRecord(
+        player_input="Abro la llave",
+        idempotency_key="v3-clarification-resume-001",
+        request_fingerprint="fingerprint",
+        lifecycle_state="awaiting_input",
+        context_revision=11,
+    )
+    pending = {
+        "v3_action_clarification": {
+            "event_id": "event_open",
+            "challenge_id": "challenge",
+            "question": "¿Qué puerta?",
+            "context_revision": 11,
+            "clarification_slots": ["target"],
+        }
+    }
+    answer = "Puerta de roble"
+
+    if invalid_case == "wrong_record_type":
+        record = SimpleNamespace(
+            idempotency_key=record.idempotency_key,
+            lifecycle_state=record.lifecycle_state,
+            context_revision=record.context_revision,
+        )
+    elif invalid_case == "missing_pending_state":
+        pending = {}
+    elif invalid_case == "empty_idempotency_key":
+        # Simulate a corrupted legacy row that bypassed the dataclass contract.
+        object.__setattr__(record, "idempotency_key", "")
+    elif invalid_case == "non_text_answer":
+        answer = None  # type: ignore[assignment]
+    elif invalid_case == "blank_answer":
+        answer = "  "
+    elif invalid_case == "wrong_lifecycle_state":
+        record = TurnResolutionRecord(
+            player_input=record.player_input,
+            idempotency_key=record.idempotency_key,
+            request_fingerprint="fingerprint",
+            lifecycle_state="planning",
+            context_revision=11,
+            attempt_count=1,
+            lease_token="lease",
+            lease_expires_at="2099-01-01T00:00:00+00:00",
+        )
+    elif invalid_case == "stale_context_revision":
+        pending["v3_action_clarification"]["context_revision"] = 12
+
+    expected_error = {
+        "wrong_lifecycle_state": "v3 clarification is no longer pending",
+        "stale_context_revision": "v3 clarification context identity is invalid",
+    }.get(invalid_case, "v3 clarification state is invalid")
+    with pytest.raises(DurableNativeTurnError, match=expected_error):
+        execution.resume_v3_action_clarification(
+            record,
+            pending,
+            answer,
+            defer_narration=True,
+        )
