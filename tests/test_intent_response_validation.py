@@ -30,7 +30,7 @@ def _correction_payload(pending):
     candidate = next(
         item
         for item in build_pending_correction_candidates(pending)
-        if item.slot.value == "target_mention"
+        if item.slot.value == "action_argument"
         and item.current_value == "Mara"
     )
     return {
