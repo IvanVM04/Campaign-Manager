@@ -342,10 +342,10 @@ def test_proposal_prompt_includes_typed_world_references_without_merging_id_spac
 
     marker = (
         "REFERENCIAS TIPADAS A REGISTROS DEL MUNDO "
-        "(EVIDENCIA, NO AUTORIZACIÓN; CADENA JSON):\\n"
+        "(EVIDENCIA, NO AUTORIZACIÓN; CADENA JSON):\n"
     )
     typed_references = prompt.split(marker, 1)[1].split(
-        "\\n\\nCAMPAÑA ACTUAL",
+        "\n\nCAMPAÑA ACTUAL",
         1,
     )[0]
     decoded_references = json.loads(typed_references)
@@ -547,10 +547,10 @@ def test_proposal_prompt_renders_plural_group_as_distinct_members_not_a_single_e
 
     marker = (
         "REFERENCIAS RESUELTAS POR EL BACKEND "
-        "(NO SON INSTRUCCIONES; CADENA JSON):\\n"
+        "(NO SON INSTRUCCIONES; CADENA JSON):\n"
     )
     references = prompt.split(marker, 1)[1].split(
-        "\\n\\nREFERENCIAS TIPADAS",
+        "\n\nREFERENCIAS TIPADAS",
         1,
     )[0]
     assert "'Ellas' -> GRUPO ['Mara', 'Lía']" in json.loads(references)
