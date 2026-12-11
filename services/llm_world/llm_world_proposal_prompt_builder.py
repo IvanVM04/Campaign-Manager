@@ -34,14 +34,40 @@ class LLMWorldProposalPromptBuilder:
     @staticmethod
     def _replace_untrusted_text(
         prompt: str,
+        section: str,
         current: str,
         replacement: str,
     ) -> str:
-        """Replace one JSON-encoded prompt value after context compaction."""
-        return prompt.replace(
-            render_untrusted_text(current),
-            render_untrusted_text(replacement),
-            1,
+        """Replace a value only inside its named context section."""
+        section_labels = {
+            "known_relations": "RELACIONES CONOCIDAS (CADENA JSON NO CONFIABLE)",
+            "known_resource_balances": "SALDOS DE RECURSOS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+            "known_item_instances": "INSTANCIAS DE OBJETOS CONOCIDAS (CADENA JSON NO CONFIABLE)",
+            "known_resources": "RECURSOS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+            "known_items": "ITEMS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+            "known_entities": "ENTIDADES CONOCIDAS (CADENA JSON NO CONFIABLE)",
+            "known_events": "EVENTOS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+            "campaign_block": "CAMPAÑA ACTUAL (CADENA JSON NO CONFIABLE)",
+            "session_block": "SESIÓN ACTUAL (CADENA JSON NO CONFIABLE)",
+            "character_block": "PERSONAJE ACTIVO (CADENA JSON NO CONFIABLE)",
+            "conditions_block": "CONDICIONES DEL PERSONAJE ACTIVO (CADENA JSON NO CONFIABLE)",
+            "reference_guidance": "RESOLUCIÓN DE REFERENCIAS (CADENA JSON NO CONFIABLE)",
+        }
+        label = section_labels.get(section)
+        if label is None:
+            raise ValueError("unknown untrusted prompt context section")
+        marker = label + ":\\n"
+        marker_index = prompt.find(marker)
+        if marker_index < 0:
+            return prompt
+        value_start = marker_index + len(marker)
+        current_value = render_untrusted_text(current)
+        if not prompt.startswith(current_value, value_start):
+            return prompt
+        return (
+            prompt[:value_start]
+            + render_untrusted_text(replacement)
+            + prompt[value_start + len(current_value):]
         )
 
     @staticmethod
@@ -515,7 +541,7 @@ class LLMWorldProposalPromptBuilder:
                     priority_terms=normalized_priority_terms,
                 )
                 if compacted != original:
-                    prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(prompt, original, compacted)
+                    prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(prompt, section, original, compacted)
                     estimated = estimate_tokens(prompt)
 
             if estimated > max_prompt_tokens:
