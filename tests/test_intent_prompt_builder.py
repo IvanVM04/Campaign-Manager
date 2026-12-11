@@ -6,8 +6,8 @@ from services.context import ContextBuilder
 from services.providers import FakeLLMProvider
 from services.turns.intent_interpreter import IntentInterpreter, IntentInterpreterError
 from services.turns.intent_prompt_builder import (
-    IntentPromptBuildError,
     IntentPromptBuilder,
+    IntentPromptBuildError,
 )
 
 
