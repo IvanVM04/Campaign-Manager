@@ -864,29 +864,64 @@ Devuelve solo JSON que cumpla exactamente el esquema mecánico."""
                 "=== JSON ==="
             )
 
+        def current_prompt_fits() -> bool:
+            return estimate_tokens(compose_prompt()) <= self.max_prompt_tokens
+
+        def compact_section(section_name: str) -> None:
+            nonlocal world_context, history_block, campaign_summary, discourse_block
+            original = {
+                "world_context": world_context,
+                "history": history_block,
+                "campaign_summary": campaign_summary,
+                "discourse": discourse_block,
+            }[section_name]
+            if not original:
+                return
+
+            # JSON escaping expands quotes, slashes, braces and prompt markers.
+            # Search against the composed/encoded prompt rather than estimating
+            # the required reduction from the raw source-text byte length.
+            low = 0
+            high = len(original.encode("utf-8"))
+            best = ""
+            while low <= high:
+                target_bytes = (low + high) // 2
+                candidate = self._compact_text(original, target_bytes)
+                if section_name == "world_context":
+                    world_context = candidate
+                elif section_name == "history":
+                    history_block = candidate
+                elif section_name == "campaign_summary":
+                    campaign_summary = candidate
+                else:
+                    discourse_block = candidate
+
+                if current_prompt_fits():
+                    best = candidate
+                    low = target_bytes + 1
+                else:
+                    high = target_bytes - 1
+
+            if section_name == "world_context":
+                world_context = best
+            elif section_name == "history":
+                history_block = best
+            elif section_name == "campaign_summary":
+                campaign_summary = best
+            else:
+                discourse_block = best
+
+        for section_name in (
+            "world_context",
+            "history",
+            "campaign_summary",
+            "discourse",
+        ):
+            if current_prompt_fits():
+                break
+            compact_section(section_name)
+
         prompt = compose_prompt()
-        if estimate_tokens(prompt) > self.max_prompt_tokens:
-            excess = estimate_tokens(prompt) - self.max_prompt_tokens
-            world_bytes = max(0, len(world_context.encode("utf-8")) - excess - 96)
-            world_context = self._compact_text(world_context, world_bytes)
-            prompt = compose_prompt()
-        if estimate_tokens(prompt) > self.max_prompt_tokens:
-            excess = estimate_tokens(prompt) - self.max_prompt_tokens
-            history_bytes = max(0, len(history_block.encode("utf-8")) - excess - 16)
-            history_block = self._compact_text(history_block, history_bytes)
-            prompt = compose_prompt()
-        if estimate_tokens(prompt) > self.max_prompt_tokens:
-            excess = estimate_tokens(prompt) - self.max_prompt_tokens
-            summary_bytes = max(0, len(campaign_summary.encode("utf-8")) - excess - 16)
-            campaign_summary = self._compact_text(campaign_summary, summary_bytes)
-            prompt = compose_prompt()
-        if estimate_tokens(prompt) > self.max_prompt_tokens and discourse_block:
-            # The discourse index is optional context, not player evidence or a
-            # mechanics authorization source. Drop it as a last-resort budget
-            # safeguard after the world, history and campaign summary have
-            # already been compacted.
-            discourse_block = ""
-            prompt = compose_prompt()
         if estimate_tokens(prompt) > self.max_prompt_tokens:
             raise MechanicsAdjudicatorError(
                 "mechanics prompt exceeds the configured estimated token budget"
