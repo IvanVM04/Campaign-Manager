@@ -1805,7 +1805,13 @@ def test_pending_correction_rejects_duplicate_slot_ids_in_one_response():
 
     assert captured.value.validation_code == "invalid_pending_corrections"
     assert captured.value.validation_reason == "duplicate_correction_slot_id"
+    # The response validator adds a safe public wrapper while retaining
+    # the fixed protocol rejection as the underlying cause.
     assert str(captured.value.__cause__) == (
+        "invalid intent response at pending_corrections_validation: "
+        "invalid_pending_corrections"
+    )
+    assert str(captured.value.__cause__.__cause__) == (
         "pending corrections must select distinct slot IDs"
     )
     assert provider.call_count == 1
