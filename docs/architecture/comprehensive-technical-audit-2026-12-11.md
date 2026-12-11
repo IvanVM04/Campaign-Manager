@@ -88,7 +88,7 @@ That is a loss of **15 negative regression cases**. The corrective follow-up res
 
 - Maintains legacy `understand()` + `adjudicate()` combined API alongside new modular `adjudicate_analysis()`
 - Legacy path kept for compatibility but adds significant complexity
-- **Recommendation**: Remove legacy API in next PR; enforce `IntentInterpreter` + `adjudicate_analysis()` as only path
+- **Recommendation**: Inventory runtime, integration and test consumers; keep the production composition fail-closed and remove compatibility shims only after external compatibility is ruled out.
 
 #### C. Discourse Context — Good Decomposition, But Facade Still Large
 
@@ -98,13 +98,14 @@ That is a loss of **15 negative regression cases**. The corrective follow-up res
 - But `DiscourseContextBuilder` facade (~6.5KB) still does selection + rendering + NPC quote extraction
 - **Recommendation**: Consider splitting facade into `DiscourseHistorySelector` + `DiscourseRenderer` + `NpcQuoteIndexer`
 
-#### D. V3 Compound Action Runtime — Isolated but Not Integrated
+#### D. V3 Compound Action Runtime — Integrated Behind Default-Off Gates
 
-**Files:** `services/turns/v3_compound_action_orchestrator.py`, `v3_compound_action_runtime.py`, `v3_action_preview_service.py`
+**Files:** `services/turns/v3_compound_action_orchestrator.py`, `v3_compound_action_runtime.py`, `v3_action_preview_service.py`, `durable_turn_execution_service.py`
 
-- Cleanly isolated behind feature flags (`player_turn_v3_action_shadow_enabled`, `player_turn_v3_action_execution_enabled`)
-- Shadow mode only; not wired into production turn resolution
-- **Recommendation**: Document integration path; ensure `TurnResolutionService` can delegate to V3 orchestrator when enabled
+- PRs #301–#305 wired bounded V3 action-graph execution into the durable turn service behind explicit feature flags; execution is disabled by default and requires the shadow prerequisite.
+- Same-node target clarification and manual-roll continuation are persisted and resumed through the durable checkpoint/lease path.
+- V2 remains the production authority until the live acceptance and end-to-end release gates pass. Character-operation virtual projection remains unsupported and fails closed.
+- **Recommendation**: Do not rebuild the integration. Finish the documented deterministic negative-control matrix, pinned Ollama acceptance and manual SillyTavern smoke test before considering any production rollout.
 
 #### E. Context Builder — Multiple Entry Points
 
@@ -402,7 +403,7 @@ The eight capability packages already have README guides. Do not create duplicat
 
 | Finding | Severity | Recommendation |
 |---------|----------|----------------|
-| Legacy `understand()` API ~500 lines | High | Remove after V3 integration complete |
+| Legacy `understand()` compatibility API | Medium | Inventory consumers and remove only when compatibility is no longer required |
 | `_compact_mechanics_only_payload` complex validation | Medium | Use Pydantic model for mechanics decision |
 | Character context building duplicated from `TurnResolutionService` | Medium | Share `CharacterContextBuilder` |
 | `estimate_tokens` uses rough heuristic | Low | Add `tiktoken` optional dependency |
@@ -474,10 +475,10 @@ The eight capability packages already have README guides. Do not create duplicat
 
 ### 9.3 Recommendations
 
-1. Add `tests/migrations/test_migration_XXX.py` for each migration
-2. Add CI step: `sqlite3 :memory: < schema_dump.sql` → compare to `migrations.CURRENT_VERSION`
-3. Split large migrations into atomic steps
-4. Document trigger management convention
+1. Inventory source-version upgrade paths not yet exercised by `tests/test_migrations.py` and add focused fixtures/tests for those paths.
+2. Add a schema-drift assertion after `init_db()` that verifies `PRAGMA user_version`, registered migrations and required tables/indexes/triggers agree.
+3. Keep each new migration atomic, idempotent and forward-only; do not split already-applied historical migrations by rewriting their bodies.
+4. Document trigger management conventions and add regression coverage when trigger-owned tables change.
 
 ---
 
@@ -488,27 +489,25 @@ The eight capability packages already have README guides. Do not create duplicat
 | Component | Status |
 |-----------|--------|
 | `PlayerTurnInterpretationV3` DTOs | ✅ Defined (`models/player_turn_interpretation_v3.py`) |
-| `V3ActionPreviewService` | ✅ Shadow mode only |
-| `V3CompoundActionOrchestrator` | ✅ Isolated, not wired to production |
-| `WorldFactPolicy` | ✅ Defined, not connected to runtime |
-| Feature flags | ✅ `player_turn_v3_action_shadow_enabled`, `player_turn_v3_action_execution_enabled` |
+| `V3ActionPreviewService` | ✅ Integrated as the bounded interpretation/preview stage; shadow remains independently gated |
+| `V3CompoundActionOrchestrator` | ✅ Wired into `DurableTurnExecutionService` behind default-off execution gates |
+| `WorldFactPolicy` | ✅ Durable fact preview/receipt path implemented behind its own opt-in gate by PR #298 |
+| Same-node continuation | ✅ Target clarification and manual-roll continuation persisted and resumed through the durable checkpoint path |
+| Remaining limits | Character-operation virtual projection is unsupported and fails closed; V2 remains production authority pending release acceptance |
 
-### 10.2 Integration Gaps
+### 10.2 Remaining Release Gates and Product Gaps
 
-| Gap | Blocker |
-|-----|---------|
-| `TurnResolutionService` doesn't delegate to V3 orchestrator | Must add V3 path in `prepare_turn()` |
-| `WorldFactPolicy` not called during proposal validation | Must integrate in `TurnResolutionService` |
-| Checkpoint persistence for partial turns | Requires schema changes (new tables) |
-| Multi-PJ control model | Requires `CampaignState` changes |
+| Gap | Status |
+|-----|--------|
+| Live Ollama semantic acceptance | Not evidenced on the post-PR #307 / #301–#305 candidate; run the pinned acceptance matrix |
+| SillyTavern end-to-end acceptance | Manual smoke test still required |
+| Deterministic Gate B negative controls | Complete only to the extent represented by current tests; verify remaining crash/recovery, stale-revision, zero-write and atomicity scenarios against the PR #300 checklist |
+| Character-operation virtual projection | Unsupported; currently fails closed |
+| Multi-PJ control model | Product gap; requires a separate campaign/player-control design |
 
 ### 10.3 Recommendation
 
-**Do not rush V3 integration.** Current V2 pipeline is stable. Complete:
-1. Live-model baseline (Phase 1 of quality roadmap)
-2. V3 shadow evaluation parity
-3. Checkpoint schema design
-4. Then integrate behind feature flag
+**Do not rebuild V3 integration or enable it in production yet.** Keep V2 authoritative and the V3 execution flag default-off. Complete the pinned live-model matrix, SillyTavern smoke test and outstanding deterministic release gates before considering rollout.
 
 ---
 
@@ -520,9 +519,9 @@ The eight capability packages already have README guides. Do not create duplicat
 |---|------|-------|--------|
 | 1 | Run live Ollama baseline (semantic predicates, discourse, compound intent) | — | 1–2 days |
 | 2 | Complete SillyTavern smoke test checklist | — | 1 day |
-| 3 | Remove legacy `MechanicsAdjudicator.understand()` API | Dev | 2–3 days |
+| 3 | Inventory and retire legacy `MechanicsAdjudicator.understand()` compatibility paths where no longer needed | Dev | 2–3 days |
 | 4 | Decompose `IntentInterpreter` into prompt/validation/correction | Dev | 3–5 days |
-| 5 | Add migration test infrastructure | Dev | 2–3 days |
+| 5 | Close measured historical migration-test and schema-drift gaps | Dev | Size after inventory |
 
 ### P1 — High (Architectural Debt)
 
@@ -534,7 +533,7 @@ The eight capability packages already have README guides. Do not create duplicat
 | 9 | Add `ContextCache` per-turn memoization | Dev | 1–2 days |
 | 10 | Add covering DB indexes for common queries | Dev | 1 day |
 | 11 | Document threat model in `SECURITY.md` | Dev | 1 day |
-| 12 | Add input sanitization for LLM prompts | Dev | 1 day |
+| 12 | Add prompt-injection threat model and non-destructive trust-boundary regression tests | Dev | 1–2 days |
 
 ### P2 — Medium (Quality of Life)
 
@@ -567,12 +566,12 @@ Campaign Manager is **architecturally sound** with discipline that exceeds many 
 
 1. **Live-model quality requires remeasurement** — run the pinned Ollama acceptance matrix after PR #307 and the durable V3 integration; deterministic CI does not replace this evidence
 2. **Product gaps** — Multi-PJ, NPC delegation, uncertainty thresholds, campaign import/export, first-party UI all pending
-3. **Technical debt in NLU pipeline** — `IntentInterpreter` and `MechanicsAdjudicator` need decomposition before V3 integration
+3. **Technical debt in NLU pipeline** — decompose `IntentInterpreter` and evaluate legacy compatibility cleanup without weakening the now-integrated, default-off V3 durable runtime
 
 **Recommended path forward:**
 1. Execute Phase 1 (live baseline) + Phase 4 (SillyTavern acceptance) from quality roadmap
 2. Address P0 technical debt (legacy API removal, IntentInterpreter decomposition)
-3. Then proceed with V3 integration and first playable vertical slice
+3. Then evaluate V3 release readiness against the existing opt-in gates and proceed to a first playable vertical slice
 
 The codebase is ready for this work — no architectural rewrite needed.
 
