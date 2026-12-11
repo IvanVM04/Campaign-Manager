@@ -1,0 +1,582 @@
+# Comprehensive Technical Audit — Campaign Manager
+
+**Date:** 2026-12-11  
+**Branch:** `audit/comprehensive-technical-audit-2026-12-11`  
+**Code Baseline:** Current `feat/v3-manual-roll-same-node-pr305` (main + PRs #301–#305 chain)  
+**Schema Version:** 35  
+**Scope:** Full codebase — architecture, code quality, testing, dependencies, documentation, security, performance, and maintainability
+
+---
+
+## Executive Summary
+
+Campaign Manager is a **well-structured modular monolith** with strong architectural discipline, clear authority boundaries, and a thoughtful approach to LLM integration. The codebase demonstrates:
+
+- **Excellent separation of concerns**: API routers as transport adapters, capability packages with enforced dependency matrix, single composition root
+- **Strong type safety**: Comprehensive Pydantic/dataclass models, strict validation, zero-diagnostic Pyright baseline
+- **Deterministic core**: Rules engine, dice, mechanics fully testable without LLM
+- **Durable turn pipeline**: Idempotent, recoverable, with clear state machine
+- **Security by design**: LLM output treated as untrusted, no direct DB writes, player-safe visibility filters
+
+**Critical gaps remain**: Multi-PJ control, NPC delegation, configurable uncertainty thresholds, full campaign import/export, first-party UI, and live-model quality baselines are all product requirements not yet implemented.
+
+---
+
+## 1. Architecture & Design
+
+### 1.1 Strengths
+
+| Area | Assessment |
+|------|------------|
+| **Modular monolith** | Clean package boundaries (`services/*`), enforced by architecture tests (`test_architecture_boundaries.py`) |
+| **Composition root** | `bootstrap/campaign_runtime.py` — single source of truth for service wiring |
+| **Authority boundaries** | Explicit table in `architecture-map-2026-11-18.md` — LLM proposes, deterministic code validates/decides |
+| **Dependency matrix** | Enforced at test time; prevents circular/upward dependencies |
+| **Durable turn lifecycle** | `accepted → planning → awaiting_input|prepared → committed → narration_pending → completed` with fencing |
+| **SQLite + migrations** | Forward-only, versioned, WAL mode, integrity checks |
+
+### 1.2 Architecture Concerns
+
+#### A. Intent Interpretation Pipeline — Oversized Modules
+
+**File:** `services/turns/intent_interpreter.py` (~1946 lines)
+
+- Single class handling: prompt construction, few-shot selection, discourse integration, context budgeting, LLM calls, response validation, normalization pipeline integration, correction handling
+- **Recommendation**: Decompose into:
+  - `IntentPromptBuilder` — prompt assembly, context budgeting, few-shot selection
+  - `IntentResponseValidator` — schema validation, normalization pipeline orchestration
+  - `IntentCorrectionHandler` — pending correction logic (already partially separate via `PendingIntentCorrection`)
+  - Keep `IntentInterpreter` as thin orchestrator
+
+#### B. Mechanics Adjudicator — Dual API Surface
+
+**File:** `services/turns/mechanics_adjudicator.py` (~1069 lines)
+
+- Maintains legacy `understand()` + `adjudicate()` combined API alongside new modular `adjudicate_analysis()`
+- Legacy path kept for compatibility but adds significant complexity
+- **Recommendation**: Remove legacy API in next PR; enforce `IntentInterpreter` + `adjudicate_analysis()` as only path
+
+#### C. Discourse Context — Good Decomposition, But Facade Still Large
+
+**Files:** `services/discourse/*.py` + `services/discourse_context.py`
+
+- Collaborators properly decomposed (topic selector, surface extractor, speaker signals, renderer)
+- But `DiscourseContextBuilder` facade (~6.5KB) still does selection + rendering + NPC quote extraction
+- **Recommendation**: Consider splitting facade into `DiscourseHistorySelector` + `DiscourseRenderer` + `NpcQuoteIndexer`
+
+#### D. V3 Compound Action Runtime — Isolated but Not Integrated
+
+**Files:** `services/turns/v3_compound_action_orchestrator.py`, `v3_compound_action_runtime.py`, `v3_action_preview_service.py`
+
+- Cleanly isolated behind feature flags (`player_turn_v3_action_shadow_enabled`, `player_turn_v3_action_execution_enabled`)
+- Shadow mode only; not wired into production turn resolution
+- **Recommendation**: Document integration path; ensure `TurnResolutionService` can delegate to V3 orchestrator when enabled
+
+#### E. Context Builder — Multiple Entry Points
+
+**Files:** `services/context/context_builder.py`, `proposal_context_selector.py`
+
+- `build()` for intent context, `build_proposal_context()` for LLM world proposal
+- Different parameters, different return shapes — risk of divergence
+- **Recommendation**: Unify behind a `ContextSelector` with explicit `ContextMode` enum
+
+---
+
+## 2. Code Quality & Patterns
+
+### 2.1 Strengths
+
+| Pattern | Example |
+|---------|---------|
+| **Immutable dataclasses with `slots=True`** | `PlayerIntentAnalysis`, `TurnResolutionPlan`, `DiceRoll` |
+| **Explicit validation in `__init__` / factory methods** | `IntentInterpreter.__init__`, `CampaignRuntimeFactory.get_runtime` |
+| **Structured logging with `extra`** | All LLM provider calls log `provider_role`, `duration_ms`, `prompt_bytes` |
+| **Byte/token budgeting with truncation** | `_compact_text` in multiple services |
+| **Protocol-based dependency injection** | `RandomSource` in dice, `LLMProvider` ABC |
+| **Comprehensive error types with codes** | `IntentInterpreterError(validation_stage, validation_code, ...)` |
+
+### 2.2 Code Smells & Anti-Patterns
+
+#### A. Massive System Prompts as String Literals
+
+**Files:** `intent_interpreter.py` (lines 68–396), `mechanics_adjudicator.py` (lines 66–140, 175–201)
+
+- 300+ line prompts embedded in classes
+- Hard to test, version, or modify independently
+- **Recommendation**: Extract to `prompts/` package with `.txt` templates + `PromptTemplate` renderer
+
+#### B. Heuristic Category Guessing Duplicated
+
+**Files:** `intent_interpreter.py` (`_guess_category_from_evidence`), `mechanics_adjudicator.py` (legacy path)
+
+- Keyword-based classification duplicated
+- **Recommendation**: Centralize in `services/turns/intent_classifier.py` with single source of truth
+
+#### C. Magic Numbers in Budget Calculations
+
+**Files:** Multiple services use hardcoded divisions (`// 2`, `// 3`, `// 4`, `// 24`)
+
+```python
+# intent_interpreter.py:1316
+min(1800, self.max_context_bytes // 2)
+# mechanics_adjudicator.py:763
+max(0, self.max_context_tokens // 3)
+# mechanics_adjudicator.py:767
+max(0, self.max_context_tokens // 24)
+```
+
+- **Recommendation**: Define `ContextBudget` dataclass with named allocations
+
+#### D. Inline JSON Schema Construction
+
+**Files:** `services/turns/intent_response_schema.py`, `services/llm_world/operation_registry.py`
+
+- Large inline dicts for Ollama structured output
+- **Recommendation**: Use `pydantic.BaseModel` → `model_json_schema()` for maintainability
+
+#### E. Repeated `isinstance(x, bool) or not isinstance(x, int)` Checks
+
+- Appears 50+ times across codebase
+- **Recommendation**: Create `validate_int(value, name, min=None, max=None)` helper
+
+#### F. `discourse_context.py` Re-exports Facade
+
+**File:** `services/discourse_context.py` — imports and re-exports `DiscourseContextBuilder`
+
+- Creates circular import risk; adds indirection
+- **Recommendation**: Remove re-export; import directly from `services.discourse`
+
+---
+
+## 3. Testing
+
+### 3.1 Current State (from CI evidence)
+
+| Metric | Value |
+|--------|-------|
+| Deterministic tests | 2,188 passed |
+| `real_llm` tests | 22 deselected |
+| Combined coverage | 85.23% (line 88.8%, branch 75.9%) |
+| Ruff | ✅ |
+| Pyright (required scopes) | ✅ |
+| Pyright (repo-wide) | ✅ |
+| JavaScript tests | ✅ |
+| CodeQL | ✅ |
+
+### 3.2 Test Architecture Concerns
+
+#### A. Test Organization
+
+```
+tests/
+├── test_*.py           # ~40 unit/integration test files
+├── *_evaluation.py     # 6 LLM evaluation harnesses
+├── *_shadow.py         # V3 shadow evaluation
+├── conftest.py         # Shared fixtures
+└── fixtures/           # JSON test corpora (holdout + gold)
+```
+
+- Good separation: deterministic vs. live-LLM (`real_llm` marker)
+- Evaluation harnesses are sophisticated but not part of CI
+
+#### B. Missing Test Coverage Areas
+
+| Area | Risk | Recommendation |
+|------|------|----------------|
+| **Migration rollback/upgrade** | Schema evolution | Add migration test for each version |
+| **Concurrent campaign access** | Single-process lock assumption | Test `TurnExecutionLock` contention |
+| **Provider failure recovery** | Ollama timeouts, HTTP errors | Test `mechanics_failure_is_non_fatal` paths |
+| **Visibility filter bypass** | Security | Fuzz test `WorldVisibilityPolicy` with malicious inputs |
+| **Turn idempotency** | Duplicate submissions | Property-based test for `external_turn_id` + version |
+| **Context budget exhaustion** | Truncation behavior | Test prompt sizes at boundaries |
+
+#### C. Test Fixtures — JSON Corpus Drift Risk
+
+**Files:** `tests/fixtures/*.json` (15+ files)
+
+- Holdout corpora must stay synchronized with gold standards
+- No automated check that fixtures match current schema versions
+- **Recommendation**: Add fixture validation test that loads all JSON against current Pydantic models
+
+---
+
+## 4. Dependencies & Configuration
+
+### 4.1 Python Dependencies (`pyproject.toml`)
+
+```toml
+dependencies = ["fastapi", "uvicorn[standard]"]
+[dependency-groups]
+test = ["pytest==9.2.0", "pytest-cov==7.1.0", "httpx2==2.16.2"]
+lint = ["ruff==0.17.6"]
+typing = ["pyright==1.1.414"]
+nlp-pilot = ["stanza==1.15.1"]
+```
+
+**Observations:**
+- ✅ Minimal runtime dependencies
+- ✅ Pinned versions in dependency groups
+- ⚠️ `httpx2` is a fork; consider standard `httpx` if compatible
+- ⚠️ No `python-dotenv` — relies on shell env vars (documented in MVP quickstart)
+- ⚠️ `stanza` in optional group only — correct for NLP pilot
+
+### 4.2 JavaScript Dependencies (`package.json`)
+
+```json
+{"name": "campaign-manager", "devDependencies": {"vitest": "^2.0.0"}}
+```
+
+- Only Vitest for JS tests (SillyTavern integration tests)
+- No build step — correct for integration adapter
+
+### 4.3 Configuration Management
+
+**Files:** `services/providers/llm_settings.py`, `.env.ollama`
+
+- `LLMSettings.from_env()` reads 20+ environment variables
+- Role-based provider configuration (narrative, extraction, intent, mechanics)
+- **Recommendation**: Add `pydantic-settings` for validation + `.env.example` template
+
+---
+
+## 5. Documentation
+
+### 5.1 Documentation Architecture
+
+| Category | Files | Status |
+|----------|-------|--------|
+| **Current source of truth** | `docs/README.md`, `docs/architecture/current-state-2026-11-18.md`, `docs/product/product-requirements-2026-11-18.md` | ✅ Current |
+| **Architecture contracts** | `turn-pipeline-compatibility.md`, `durable-turn-execution-boundary.md`, `package-dependency-matrix.md` | ✅ Active |
+| **Quality roadmap** | `quality/quality-roadmap-2026-11-18.md` (historical), `architecture/player-understanding-roadmap-2026-11-21.md` (active) | ⚠️ Dual |
+| **Historical snapshots** | 68 dated architecture docs | 📚 Archived |
+
+### 5.2 Documentation Gaps
+
+| Missing Document | Needed For |
+|------------------|------------|
+| **Service README.md files** | Each `services/*/README.md` — only `campaign`, `characters`, `combat`, `context`, `llm_world`, `providers`, `turns`, `world` have guides per `docs/README.md` |
+| **API reference** | OpenAPI/Swagger is runtime-only; no static reference |
+| **Migration guide** | `migrations.py` has 35 migrations but no per-migration docs |
+| **Deployment/operations guide** | SQLite backup/restore, WAL, migration runbook |
+| **Contributor onboarding** | `AGENTS.md` is good but no "first PR" walkthrough |
+
+### 5.3 Documentation Drift Risk
+
+- 68 dated architecture docs in `docs/architecture/` — supersession notices help but volume is high
+- `docs/README.md` correctly indexes current vs. historical
+- **Recommendation**: Add `docs/architecture/ARCHIVE/` subdirectory for pre-2026-11-18 docs
+
+---
+
+## 6. Security
+
+### 6.1 Strengths
+
+| Control | Implementation |
+|---------|----------------|
+| **LLM output untrusted** | `LLMWorldExtractor` returns typed proposals; `WorldService.apply_turn_operations` validates |
+| **No direct DB from LLM** | Architecture test forbids `services.llm_world` → `database`, `repositories` |
+| **Player-safe visibility** | `WorldVisibilityPolicy` filters secret/GM-only events before search/context |
+| **Loopback only** | Documented; `app.py` binds to `127.0.0.1` |
+| **Campaign isolation** | `campaign_id` FK + triggers enforce cross-campaign reference integrity |
+| **Structured logging** | Allowlisted fields only; no prompts/completions in logs |
+
+### 6.2 Security Concerns
+
+#### A. No Authentication / Authorization
+
+- `X-Campaign-Id` header is a **selector, not authentication**
+- No GM API, no user accounts, no session tokens
+- **Risk**: Local-only design assumption; if exposed, full campaign access
+- **Mitigation**: Document clearly; add `SECURITY.md` with threat model
+
+#### B. SQL Injection Surface
+
+- All queries use parameterized `?` placeholders ✅
+- But `database.py` exposes `rows(query, params)`, `execute(query, params)` — raw SQL strings accepted
+- **Recommendation**: Restrict to repository layer; remove helper functions or mark `internal`
+
+#### C. LLM Prompt Injection
+
+- Player input directly embedded in prompts (`evidence_text`, `player_input`)
+- No sanitization of `{{`, `}}`, `<|`, `|>` etc. that could affect Ollama
+- **Recommendation**: Add input sanitization in `IntentInterpreter._build_prompt`
+
+#### D. Path Traversal in Migration Scripts
+
+- `scripts/db_maintenance.py` uses `Path` for backup/restore
+- No validation that backup path stays within `DATA_DIR`
+- **Recommendation**: Add `resolve().is_relative_to(DATA_DIR)` check
+
+---
+
+## 7. Performance & Scalability
+
+### 7.1 Current Constraints
+
+| Constraint | Detail |
+|------------|--------|
+| **Single process** | `CampaignRuntimeFactory` caches runtimes in memory; multi-worker not supported |
+| **In-memory WorldState** | Loaded per campaign; no pagination for large worlds |
+| **SQLite** | Single writer; WAL helps readers but write throughput limited |
+| **No caching layer** | Context building re-queries on each turn |
+
+### 7.2 Performance Observations
+
+#### A. Context Building — Repeated Work
+
+**File:** `services/context/context_builder.py`
+
+- `build()` and `build_proposal_context()` both query entities, relations, events
+- No memoization within a single turn
+- **Recommendation**: Add `ContextCache` per-turn (request-scoped)
+
+#### B. Discourse History — O(n) Scans
+
+**File:** `services/discourse/topic_history_selector.py`
+
+- Scans last N turns for topic boundaries, speaker signals
+- `MAX_HISTORY_TURNS = 12` — reasonable but hardcoded
+- **Recommendation**: Make configurable; add index on `turns.created_at`
+
+#### C. LLM Prompt Size — Conservative Budgets
+
+| Provider | Max Prompt | Max Context |
+|----------|-----------|-------------|
+| Intent | 24,000 bytes | 4,096 bytes |
+| Mechanics | 8,192 tokens | 4,096 tokens |
+| Extraction | Configurable | Configurable |
+
+- Token estimation uses 1 byte ≈ 1 token (conservative)
+- **Recommendation**: Add `tiktoken` for accurate counting (optional dependency)
+
+#### D. Database — Missing Indexes
+
+**Migration 034** adds `conversation_id` to turns but:
+- No composite index on `(campaign_id, conversation_id, created_at)`
+- `turn_resolution_record` has `turn_id` but no `campaign_id` denormalization
+- **Recommendation**: Audit query plans; add covering indexes for common access patterns
+
+---
+
+## 8. Specific Technical Findings by Module
+
+### 8.1 `services/turns/intent_interpreter.py`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| 1946 lines; 600+ line system prompt | High | Decompose into `IntentPromptBuilder`, `IntentResponseValidator` |
+| Few-shot examples hardcoded in class | Medium | Move to `prompts/few_shot/{category}.json` |
+| `_guess_category_from_evidence` heuristic duplicated | Medium | Centralize in `IntentClassifier` |
+| Discourse quote extraction inline (lines 1230–1310) | Medium | Extract to `DiscourseQuoteIndexer` |
+| Budget truncation order hardcoded | Low | Make `ContextBudget` configurable |
+
+### 8.2 `services/turns/mechanics_adjudicator.py`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| Legacy `understand()` API ~500 lines | High | Remove after V3 integration complete |
+| `_compact_mechanics_only_payload` complex validation | Medium | Use Pydantic model for mechanics decision |
+| Character context building duplicated from `TurnResolutionService` | Medium | Share `CharacterContextBuilder` |
+| `estimate_tokens` uses rough heuristic | Low | Add `tiktoken` optional dependency |
+
+### 8.3 `services/turns/turn_resolution_service.py`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| `prepare_turn()` 750 lines — does too much | High | Split into `IntentPhase`, `ReferencePhase`, `MechanicsPhase`, `ProposalPhase` |
+| Multiple `context_projection` code paths | Medium | Unify behind `ProposalContextProvider` |
+| `additional_resolved_reference_mentions` tuple threading | Medium | Encapsulate in `ResolvedReferenceBundle` |
+
+### 8.4 `services/context/context_builder.py`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| `build()` returns `dict` with string keys — untyped | Medium | Return `ContextBuildResult` dataclass |
+| `ProposalContextSelector` separate but similar | Medium | Merge into `ContextBuilder` with `mode` parameter |
+| Entity ranking/selection logic not testable in isolation | Medium | Extract `ContextRanker` with own tests |
+
+### 8.5 `services/llm_world/llm_world_extractor.py`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| Proposal prompt building inline | Medium | Extract `WorldProposalPromptBuilder` |
+| Operation registry + parser + validator in one package | Low | Current separation is adequate |
+
+### 8.6 `services/world/world_service.py`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| `apply_turn_operations` handles World + Character ops | Medium | Split `WorldApplier` / `CharacterApplier` further |
+| `WorldState.load()` eager-loads all entities | Medium | Add lazy loading for large campaigns |
+| No optimistic locking on entity updates | Medium | Add `version` column to `entities` table |
+
+### 8.7 `rules_engine/dnd5e_2014/`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| Clean, well-tested, deterministic | ✅ | No changes needed |
+| Spellcasting, class features missing | Product gap | Track in product requirements |
+
+### 8.8 `integrations/adapters/silly_tavern/`
+
+| Finding | Severity | Recommendation |
+|---------|----------|----------------|
+| Adapter properly isolated from services | ✅ | Architecture test enforces this |
+| `core.js` — manual turn state management | Medium | Consider TypeScript for type safety |
+
+---
+
+## 9. Migration & Schema Evolution
+
+### 9.1 Current State
+
+- **35 migrations** in `migrations.py` (001–035)
+- Forward-only, no down migrations
+- `CURRENT_VERSION = 35`
+- Triggers enforce campaign isolation (migration 012)
+
+### 9.2 Migration Concerns
+
+| Issue | Detail |
+|-------|--------|
+| **No migration tests** | Each migration should have a test verifying up/down (or at least up) |
+| **Schema drift risk** | No automated check that `migrations.py` matches actual DB after `init_db()` |
+| **Large migration scripts** | Migrations 011, 012 are 300+ lines — hard to review |
+| **Trigger maintenance** | 9 tables × 2 operations = 18 triggers; schema changes require trigger updates |
+
+### 9.3 Recommendations
+
+1. Add `tests/migrations/test_migration_XXX.py` for each migration
+2. Add CI step: `sqlite3 :memory: < schema_dump.sql` → compare to `migrations.CURRENT_VERSION`
+3. Split large migrations into atomic steps
+4. Document trigger management convention
+
+---
+
+## 10. V3 Compound Action Architecture — Readiness Assessment
+
+### 10.1 Current Status
+
+| Component | Status |
+|-----------|--------|
+| `PlayerTurnInterpretationV3` DTOs | ✅ Defined (`models/player_turn_interpretation_v3.py`) |
+| `V3ActionPreviewService` | ✅ Shadow mode only |
+| `V3CompoundActionOrchestrator` | ✅ Isolated, not wired to production |
+| `WorldFactPolicy` | ✅ Defined, not connected to runtime |
+| Feature flags | ✅ `player_turn_v3_action_shadow_enabled`, `player_turn_v3_action_execution_enabled` |
+
+### 10.2 Integration Gaps
+
+| Gap | Blocker |
+|-----|---------|
+| `TurnResolutionService` doesn't delegate to V3 orchestrator | Must add V3 path in `prepare_turn()` |
+| `WorldFactPolicy` not called during proposal validation | Must integrate in `TurnResolutionService` |
+| Checkpoint persistence for partial turns | Requires schema changes (new tables) |
+| Multi-PJ control model | Requires `CampaignState` changes |
+
+### 10.3 Recommendation
+
+**Do not rush V3 integration.** Current V2 pipeline is stable. Complete:
+1. Live-model baseline (Phase 1 of quality roadmap)
+2. V3 shadow evaluation parity
+3. Checkpoint schema design
+4. Then integrate behind feature flag
+
+---
+
+## 11. Prioritized Action Items
+
+### P0 — Critical (Blockers for Production Quality)
+
+| # | Item | Owner | Effort |
+|---|------|-------|--------|
+| 1 | Run live Ollama baseline (semantic predicates, discourse, compound intent) | — | 1–2 days |
+| 2 | Complete SillyTavern smoke test checklist | — | 1 day |
+| 3 | Remove legacy `MechanicsAdjudicator.understand()` API | Dev | 2–3 days |
+| 4 | Decompose `IntentInterpreter` into prompt/validation/correction | Dev | 3–5 days |
+| 5 | Add migration test infrastructure | Dev | 2–3 days |
+
+### P1 — High (Architectural Debt)
+
+| # | Item | Owner | Effort |
+|---|------|-------|--------|
+| 6 | Extract system prompts to `prompts/` package | Dev | 2 days |
+| 7 | Centralize intent category classification | Dev | 1 day |
+| 8 | Unify `ContextBuilder.build()` / `build_proposal_context()` | Dev | 2–3 days |
+| 9 | Add `ContextCache` per-turn memoization | Dev | 1–2 days |
+| 10 | Add covering DB indexes for common queries | Dev | 1 day |
+| 11 | Document threat model in `SECURITY.md` | Dev | 1 day |
+| 12 | Add input sanitization for LLM prompts | Dev | 1 day |
+
+### P2 — Medium (Quality of Life)
+
+| # | Item | Owner | Effort |
+|---|------|-------|--------|
+| 13 | Add `pydantic-settings` for config validation | Dev | 1 day |
+| 14 | Create `.env.example` template | Dev | 0.5 day |
+| 15 | Add fixture validation test | Dev | 1 day |
+| 16 | Add `tiktoken` optional dependency for accurate token counting | Dev | 0.5 day |
+| 17 | Archive pre-2026-11-18 docs to `docs/architecture/ARCHIVE/` | Dev | 0.5 day |
+| 18 | Write service README.md for all 8 capability packages | Dev | 2–3 days |
+| 19 | Add deployment/operations guide | Dev | 1–2 days |
+
+### P3 — Low (Nice to Have)
+
+| # | Item | Owner | Effort |
+|---|------|-------|--------|
+| 20 | TypeScript for SillyTavern adapter | Dev | 2–3 days |
+| 21 | Property-based tests for turn idempotency | Dev | 2 days |
+| 22 | Fuzz test visibility policy | Dev | 1 day |
+| 23 | Optimistic locking on entities | Dev | 2–3 days |
+
+---
+
+## 12. Conclusion
+
+Campaign Manager is **architecturally sound** with discipline that exceeds many production codebases. The modular monolith design, explicit authority boundaries, deterministic core, and durable turn pipeline are all correctly implemented and well-tested.
+
+**The primary risks are not architectural — they are product completeness and live-model validation:**
+
+1. **Live-model quality unknown** — No post-PR#271 baseline; semantic understanding gaps unmeasured
+2. **Product gaps** — Multi-PJ, NPC delegation, uncertainty thresholds, campaign import/export, first-party UI all pending
+3. **Technical debt in NLU pipeline** — `IntentInterpreter` and `MechanicsAdjudicator` need decomposition before V3 integration
+
+**Recommended path forward:**
+1. Execute Phase 1 (live baseline) + Phase 4 (SillyTavern acceptance) from quality roadmap
+2. Address P0 technical debt (legacy API removal, IntentInterpreter decomposition)
+3. Then proceed with V3 integration and first playable vertical slice
+
+The codebase is ready for this work — no architectural rewrite needed.
+
+---
+
+## Appendix A: File Counts & Metrics
+
+| Category | Count | Lines (est.) |
+|----------|-------|--------------|
+| Python source (excl. tests) | 439 | ~85,000 |
+| Test files | 68 | ~35,000 |
+| Architecture docs | 68 | ~45,000 |
+| Quality docs | 42 | ~30,000 |
+| Product docs | 1 | ~15,000 |
+| Migrations | 35 | ~12,000 |
+| JS/TS (SillyTavern) | 4 | ~2,000 |
+
+---
+
+## Appendix B: Key Contracts to Preserve
+
+These boundaries must not be crossed in future changes:
+
+1. `services.llm_world` → **never** imports `database`, `repositories`, `services.context`
+2. `services.providers` → **never** imports `models`, `operations`, `repositories`, `rules_engine`, `services`
+3. `services.turns` → **never** imports `api`, `bootstrap`
+4. `integrations.adapters.silly_tavern` → **never** imports `api`, `bootstrap`
+5. LLM output → **never** writes directly to SQLite
+6. Player-safe visibility → **must** apply before search/context/export/narration
+7. Turn consequences → **committed before** narration; narration retry ≠ mechanics replay
+
+---
+
+*Generated by comprehensive technical audit — 2026-12-11*
