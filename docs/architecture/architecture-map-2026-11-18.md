@@ -10,6 +10,8 @@
 > **Actualización — 2026-11-19:** las PR #267 (normalización de Intent) y #268 (colaboradores discursivos) ya están integradas en `main`. El baseline de esta siguiente fase estructural es `5cd3631787be21c3dcf81abb1354eed16b4a17d0`. La siguiente entrega planificada es PR #269 (contratos de evidencia, ranking y abstención para referencias conversacionales); no se representa como integrada hasta completar sus gates de CI. La secuencia y los criterios de aceptación están definidos en [player-language-understanding-architecture-2026-11-19.md](player-language-understanding-architecture-2026-11-19.md).
 
 > **Reconciliación — 2026-12-11 (PR #310 abierta):** `IntentPromptBuilder` es ahora el propietario de plantillas, composición de contexto/discurso y límites UTF-8. `IntentInterpreter` conserva la orquestación del proveedor, normalización, validación de respuesta, correcciones y las fachadas de compatibilidad. La extracción no cambia semántica, schema, autoridad ni número de llamadas. Véase [el contrato del prompt builder](intent-prompt-builder-boundary-2026-12-11.md).
+> **Reconciliación — 2026-12-11 (PR #311 abierta):** la interpretación V2 ahora mantiene tres límites internos explícitos: `IntentPromptBuilder` compone el prompt, `IntentResponseValidator` valida y normaliza la respuesta estructurada, y `PendingIntentCorrectionProtocol` aplica únicamente los edits tipados del catálogo pendiente. `IntentInterpreter` conserva la orquestación del proveedor y la telemetría segura. El protocolo no tiene acceso al proveedor, repositorios, mecánicas ni escrituras; la corrección sigue limitada a la respuesta más reciente del jugador y al estado durable pendiente.
+
 
 > Read [product requirements](../product/product-requirements-2026-11-18.md) for approved product direction and [the quality roadmap](../quality/quality-roadmap-2026-11-18.md) for ordered validation work. The new UI, multi-character control, NPC delegation, custom rules imports, configurable confidence threshold and full campaign import/export are requirements, not current implementation claims.
 
@@ -53,7 +55,7 @@ The application service layer has eight capability packages:
 | `services/context` | Search, expansion, ranking, proposal-context selection, entity and conversation reference resolution. |
 | `services/llm_world` | Structured world-consequence proposal prompts, parsing, operation registry and proposal validation. |
 | `services/providers` | LLM provider port, Ollama adapter, role settings and fake provider. |
-| `services/turns` | Intent prompt construction (`IntentPromptBuilder`), interpretation/provider orchestration, mechanics adjudication, durable turn coordination, challenges, commit, recovery and narration. |
+| `services/turns` | Intent prompt construction (`IntentPromptBuilder`), response validation (`IntentResponseValidator`), edit-only correction protocol (`PendingIntentCorrectionProtocol`), interpretation/provider orchestration, mechanics adjudication, durable turn coordination, challenges, commit, recovery and narration. |
 | `services/world` | Validated world-operation application, world state publication, query/read models and player visibility policy. |
 
 Composition remains centralized in `bootstrap/campaign_runtime.py`. API routers are transport adapters; they must not become composition roots or own domain transactions.

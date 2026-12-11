@@ -1,27 +1,32 @@
 from __future__ import annotations
 
-import json
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from time import perf_counter
 
-from models.intent_validation_diagnostics import IntentAnalysisValidationError
-from models.pending_intent_correction import (
-    PendingCorrectionSelectionError,
-    PendingIntentCorrection,
-    apply_pending_intent_corrections,
-)
+from models.pending_intent_correction import PendingIntentCorrection
 from models.player_intent_analysis import PlayerIntentAnalysis
 from models.turn_context import TurnContext
 from models.turn_record import TurnRecord
 from services.context import ContextBuilder
 from services.providers import LLMProvider
 
-from .intent_normalization_pipeline import IntentNormalizationPipeline
+from .intent_normalization_pipeline import (
+    IntentNormalizationDiagnostics,
+    IntentNormalizationPipeline,
+)
 from .intent_prompt_builder import IntentPromptBuilder, IntentPromptBuildError
 from .intent_response_schema import (
     INTENT_ANALYSIS_RESPONSE_SCHEMA,
     INTENT_CORRECTION_RESPONSE_SCHEMA,
+)
+from .intent_response_validator import (
+    IntentResponseValidationError,
+    IntentResponseValidator,
+)
+from .pending_intent_correction_protocol import (
+    PendingIntentCorrectionProtocol,
+    PendingIntentCorrectionProtocolError,
 )
 
 logger = logging.getLogger(__name__)
@@ -104,6 +109,11 @@ class IntentInterpreter:
                 "normalization_pipeline must be an IntentNormalizationPipeline or None"
             )
         self.normalization_pipeline = normalization_pipeline or IntentNormalizationPipeline()
+        self.pending_correction_protocol = PendingIntentCorrectionProtocol()
+        self.response_validator = IntentResponseValidator(
+            self.normalization_pipeline,
+            self.pending_correction_protocol,
+        )
 
     @staticmethod
     def _compact_text(value: str, max_bytes: int) -> str:
@@ -148,6 +158,133 @@ class IntentInterpreter:
             )
         except IntentPromptBuildError as exc:
             raise IntentInterpreterError(str(exc)) from exc
+
+    def _log_normalization_diagnostics(
+        self,
+        diagnostics: IntentNormalizationDiagnostics,
+    ) -> None:
+        if diagnostics.canonicalized_step_indices:
+            logger.warning(
+                "llm.intent.step_indices_canonicalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "step_count": len(diagnostics.canonicalized_step_indices),
+                    "reported_indices": list(diagnostics.canonicalized_step_indices),
+                    "normalized_indices": list(range(len(diagnostics.canonicalized_step_indices))),
+                    "normalization": "steps_array_position",
+                },
+            )
+        if diagnostics.intent_surface_rules:
+            logger.info(
+                "llm.intent.surface_normalization_applied",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "rule_ids": list(diagnostics.intent_surface_rules),
+                },
+            )
+        surface_sanitization = diagnostics.surface_sanitization
+        if (
+            surface_sanitization.dropped_ungrounded_target_mentions
+            or surface_sanitization.dropped_ungrounded_action_arguments
+            or surface_sanitization.dropped_ungrounded_relation_claims
+            or surface_sanitization.dropped_ungrounded_action_predicates
+            or surface_sanitization.widened_relation_evidence_spans
+        ):
+            logger.warning(
+                "llm.intent.ungrounded_surface_fields_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "dropped_target_mentions": (
+                        surface_sanitization.dropped_ungrounded_target_mentions
+                    ),
+                    "dropped_action_arguments": (
+                        surface_sanitization.dropped_ungrounded_action_arguments
+                    ),
+                    "dropped_relation_claims": (
+                        surface_sanitization.dropped_ungrounded_relation_claims
+                    ),
+                    "dropped_action_predicates": (
+                        surface_sanitization.dropped_ungrounded_action_predicates
+                    ),
+                    "widened_relation_evidence_spans": (
+                        surface_sanitization.widened_relation_evidence_spans
+                    ),
+                },
+            )
+        if diagnostics.cleared_attribution_indices:
+            logger.warning(
+                "llm.intent.ungrounded_attributions_cleared",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "step_indices": list(diagnostics.cleared_attribution_indices),
+                    "normalization": "attributed_to_null",
+                },
+            )
+        if diagnostics.non_action_category is not None:
+            logger.warning(
+                "llm.intent.non_action_active_step_cleared",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "category": diagnostics.non_action_category,
+                    "discarded_active_step_index": diagnostics.discarded_active_step_index,
+                    "normalization": "active_step_index_null",
+                },
+            )
+        if diagnostics.explicit_npc_speech_normalized:
+            logger.warning(
+                "llm.intent.explicit_npc_speech_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "normalization": "report_to_dialogue",
+                    "surface_signal_count": diagnostics.npc_speech_signal_count,
+                },
+            )
+        if diagnostics.compound_dialogue_action_normalized:
+            logger.info(
+                "llm.intent.compound_dialogue_action_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "normalization": "dialogue_then_active_player_action",
+                },
+            )
+        if diagnostics.unverified_named_speaker_dialogue_normalized:
+            logger.info(
+                "llm.intent.unverified_named_speaker_dialogue_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "normalization": "literal_named_quoted_speaker",
+                },
+            )
+        if diagnostics.dropped_action_shadow_relation_claims:
+            logger.warning(
+                "llm.intent.action_shadow_relation_claims_dropped",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "dropped_count": diagnostics.dropped_action_shadow_relation_claims,
+                    "normalization": "action_is_not_a_world_relation",
+                },
+            )
+        if diagnostics.semantic_action_rules or diagnostics.semantic_relation_rules:
+            logger.info(
+                "llm.intent.semantic_surface_rules_applied",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "action_rule_ids": list(diagnostics.semantic_action_rules),
+                    "relation_rule_ids": list(diagnostics.semantic_relation_rules),
+                    "action_rule_count": len(diagnostics.semantic_action_rules),
+                    "relation_rule_count": len(diagnostics.semantic_relation_rules),
+                },
+            )
 
     def interpret(
         self,
@@ -201,25 +338,14 @@ class IntentInterpreter:
             )
         analysis, corrections = result
         try:
-            verified_analysis = apply_pending_intent_corrections(
+            self.pending_correction_protocol.verify_provider_result(
                 pending_analysis,
-                corrections,
-                player_evidence_text=correction_evidence_text,
-                require_catalogue_match=True,
+                analysis=analysis,
+                corrections=corrections,
+                correction_evidence_text=correction_evidence_text,
             )
-        except (TypeError, ValueError) as exc:
-            raise IntentInterpreterError(
-                "pending correction batch is not applicable to the stored interpretation"
-            ) from exc
-        expected_analysis = replace(
-            verified_analysis,
-            requires_clarification=analysis.requires_clarification,
-            clarification_question=analysis.clarification_question,
-        )
-        if analysis != expected_analysis:
-            raise IntentInterpreterError(
-                "correction response changed fields outside the typed correction contract"
-            )
+        except PendingIntentCorrectionProtocolError as exc:
+            raise IntentInterpreterError(str(exc)) from exc
         return IntentInterpretationResult(
             analysis=analysis,
             corrections=corrections,
@@ -291,337 +417,83 @@ class IntentInterpreter:
         )
         if not isinstance(raw, str):
             raise IntentInterpreterError("intent provider returned non-text")
-        validation_stage = "json_decode"
         try:
-            payload = json.loads(raw)
-            validation_stage = "top_level_contract"
-            if not isinstance(payload, dict):
-                raise TypeError("intent response must be an object")
-            if pending_analysis is not None:
-                validation_stage = "pending_corrections_validation"
-                expected_fields = {
-                    "status",
-                    "pending_corrections",
-                    "clarification_question",
-                }
-                if set(payload) != expected_fields:
-                    raise ValueError("correction response has missing or unexpected fields")
-                status = payload["status"]
-                if status not in {"corrected", "needs_clarification", "no_change"}:
-                    raise ValueError("correction response has an unknown status")
-                correction_payloads = payload["pending_corrections"]
-                if (
-                    not isinstance(correction_payloads, list)
-                    or len(correction_payloads) > 4
-                ):
-                    raise ValueError("pending_corrections must contain at most four items")
-                correction_items: list[PendingIntentCorrection] = []
-                seen_slot_ids: set[int] = set()
-                for item in correction_payloads:
-                    if isinstance(item, dict):
-                        proposed_slot_id = item.get("slot_id")
-                        if (
-                            isinstance(proposed_slot_id, int)
-                            and not isinstance(proposed_slot_id, bool)
-                        ):
-                            if proposed_slot_id in seen_slot_ids:
-                                raise ValueError(
-                                    "pending corrections must select distinct slot IDs"
-                                )
-                            seen_slot_ids.add(proposed_slot_id)
-                    # Resolve every selector against the same immutable
-                    # catalogue that was included in the provider prompt.
-                    correction = PendingIntentCorrection.from_intent_payload(
-                        item,
-                        evidence_text=correction_evidence_text or "",
-                        pending_analysis=pending_analysis,
-                    )
-                    correction_items.append(correction)
-                corrections = tuple(correction_items)
-                clarification_question = payload["clarification_question"]
-                if status == "corrected":
-                    if not corrections or clarification_question is not None:
-                        raise ValueError(
-                            "corrected status requires edits and no clarification question"
-                        )
-                elif status == "needs_clarification":
-                    if corrections:
-                        raise ValueError(
-                            "needs_clarification status cannot include corrections"
-                        )
-                    if (
-                        not isinstance(clarification_question, str)
-                        or not clarification_question.strip()
-                        or len(clarification_question) > 300
-                    ):
-                        raise ValueError(
-                            "needs_clarification status requires a bounded question"
-                        )
-                else:
-                    if corrections or clarification_question is not None:
-                        raise ValueError(
-                            "no_change status cannot include edits or a clarification question"
-                        )
-
-                try:
-                    analysis = apply_pending_intent_corrections(
-                        pending_analysis,
-                        corrections,
-                        player_evidence_text=correction_evidence_text or "",
-                        require_catalogue_match=True,
-                    )
-                except (TypeError, ValueError) as exc:
-                    raise ValueError(
-                        "pending correction batch failed canonical validation"
-                    ) from exc
-
-                if status == "needs_clarification":
-                    analysis = replace(
-                        analysis,
-                        requires_clarification=True,
-                        clarification_question=clarification_question,
-                    )
-                elif status == "corrected":
-                    # An explicit, uniquely grounded edit resolves the value
-                    # currently being clarified. A no_change response, by
-                    # contrast, preserves any existing pending clarification.
-                    analysis = replace(
-                        analysis,
-                        requires_clarification=False,
-                        clarification_question=None,
-                    )
-                logger.info(
-                    "llm.intent.correction_completed",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "correction_status": status,
-                        "correction_count": len(corrections),
-                        "requires_clarification": analysis.requires_clarification,
-                    },
-                )
-                return analysis, corrections
-
-            expected_fields = {"intent_analysis"}
-            if set(payload) != expected_fields:
-                raise ValueError("intent response has missing or unexpected fields")
-            validation_stage = "intent_analysis_validation"
-            intent_payload = payload["intent_analysis"]
-            normalization_result = self.normalization_pipeline.normalize(
-                intent_payload,
+            validated = self.response_validator.validate(
+                raw,
                 player_input=player_input,
                 evidence_text=evidence,
+                pending_analysis=pending_analysis,
+                correction_evidence_text=correction_evidence_text,
             )
-            analysis = normalization_result.analysis
-            diagnostics = normalization_result.diagnostics
-
-            if diagnostics.canonicalized_step_indices:
-                logger.warning(
-                    "llm.intent.step_indices_canonicalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "step_count": len(diagnostics.canonicalized_step_indices),
-                        "reported_indices": list(diagnostics.canonicalized_step_indices),
-                        "normalized_indices": list(range(len(diagnostics.canonicalized_step_indices))),
-                        "normalization": "steps_array_position",
-                    },
-                )
-            if diagnostics.intent_surface_rules:
-                logger.info(
-                    "llm.intent.surface_normalization_applied",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "rule_ids": list(diagnostics.intent_surface_rules),
-                    },
-                )
-            surface_sanitization = diagnostics.surface_sanitization
-            if (
-                surface_sanitization.dropped_ungrounded_target_mentions
-                or surface_sanitization.dropped_ungrounded_action_arguments
-                or surface_sanitization.dropped_ungrounded_relation_claims
-                or surface_sanitization.dropped_ungrounded_action_predicates
-                or surface_sanitization.widened_relation_evidence_spans
-            ):
-                logger.warning(
-                    "llm.intent.ungrounded_surface_fields_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "dropped_target_mentions": (
-                            surface_sanitization.dropped_ungrounded_target_mentions
-                        ),
-                        "dropped_action_arguments": (
-                            surface_sanitization.dropped_ungrounded_action_arguments
-                        ),
-                        "dropped_relation_claims": (
-                            surface_sanitization.dropped_ungrounded_relation_claims
-                        ),
-                        "dropped_action_predicates": (
-                            surface_sanitization.dropped_ungrounded_action_predicates
-                        ),
-                        "widened_relation_evidence_spans": (
-                            surface_sanitization.widened_relation_evidence_spans
-                        ),
-                    },
-                )
-            if diagnostics.cleared_attribution_indices:
-                logger.warning(
-                    "llm.intent.ungrounded_attributions_cleared",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "step_indices": list(diagnostics.cleared_attribution_indices),
-                        "normalization": "attributed_to_null",
-                    },
-                )
-            if diagnostics.non_action_category is not None:
-                logger.warning(
-                    "llm.intent.non_action_active_step_cleared",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "category": diagnostics.non_action_category,
-                        "discarded_active_step_index": diagnostics.discarded_active_step_index,
-                        "normalization": "active_step_index_null",
-                    },
-                )
-            if diagnostics.explicit_npc_speech_normalized:
-                logger.warning(
-                    "llm.intent.explicit_npc_speech_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "normalization": "report_to_dialogue",
-                        "surface_signal_count": diagnostics.npc_speech_signal_count,
-                    },
-                )
-            if diagnostics.compound_dialogue_action_normalized:
-                logger.info(
-                    "llm.intent.compound_dialogue_action_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "normalization": "dialogue_then_active_player_action",
-                    },
-                )
-            if diagnostics.unverified_named_speaker_dialogue_normalized:
-                logger.info(
-                    "llm.intent.unverified_named_speaker_dialogue_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "normalization": "literal_named_quoted_speaker",
-                    },
-                )
-            if diagnostics.dropped_action_shadow_relation_claims:
-                logger.warning(
-                    "llm.intent.action_shadow_relation_claims_dropped",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "dropped_count": diagnostics.dropped_action_shadow_relation_claims,
-                        "normalization": "action_is_not_a_world_relation",
-                    },
-                )
-            if diagnostics.semantic_action_rules or diagnostics.semantic_relation_rules:
-                logger.info(
-                    "llm.intent.semantic_surface_rules_applied",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "action_rule_ids": list(diagnostics.semantic_action_rules),
-                        "relation_rule_ids": list(diagnostics.semantic_relation_rules),
-                        "action_rule_count": len(diagnostics.semantic_action_rules),
-                        "relation_rule_count": len(diagnostics.semantic_relation_rules),
-                    },
-                )
-            corrections: tuple[PendingIntentCorrection, ...] = ()
-            logger.info(
-                "llm.intent.analysis_completed",
-                extra={
-                    "provider_role": "intent",
-                    "provider_model": getattr(self.provider, "model", None),
-                    "result_family": analysis.category.value,
-                    "schema_version": analysis.schema_version,
-                    "step_count": len(analysis.steps),
-                    "active_step_index": analysis.active_step_index,
-                    "requires_clarification": analysis.requires_clarification,
-                    "correction_count": len(corrections),
-                },
-            )
-            return analysis
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            validation_field = None
-            validation_reason = None
-            if isinstance(exc, IntentAnalysisValidationError):
-                validation_code = exc.validation_code
-                validation_field = exc.validation_field
-                validation_reason = exc.validation_reason
-            elif isinstance(exc, json.JSONDecodeError):
-                validation_code = "malformed_json"
-            elif isinstance(exc, KeyError):
-                validation_code = "missing_field"
-            elif isinstance(exc, TypeError):
-                validation_code = "invalid_type"
-            elif validation_stage == "top_level_contract":
-                validation_code = "invalid_top_level_contract"
-            elif validation_stage == "pending_corrections_validation":
-                validation_code = "invalid_pending_corrections"
-                validation_reason = {
-                    "intent correction slot_id is outside the catalogue range":
-                        "correction_slot_id_out_of_range",
-                    "intent correction slot_id is not available in pending state":
-                        "correction_slot_id_unavailable",
-                    "intent correction previous_value matches another pending slot":
-                        "correction_previous_value_matches_other_slot",
-                    "intent correction previous_value does not match selected pending slot":
-                        "correction_previous_value_mismatch",
-                    "pending corrections must select distinct slot IDs":
-                        "duplicate_correction_slot_id",
-                }.get(str(exc))
-            else:
-                validation_code = "schema_or_evidence_validation_failed"
-
+        except IntentResponseValidationError as exc:
             safe_slot_diagnostics: dict[str, object] = {}
-            if isinstance(exc, PendingCorrectionSelectionError):
-                validation_reason = exc.reason_code
+            if exc.selected_slot_id is not None and exc.selected_slot_type is not None:
                 safe_slot_diagnostics = {
                     "correction_selected_slot_id": exc.selected_slot_id,
-                    "correction_selected_slot_type": exc.selected_slot.value,
+                    "correction_selected_slot_type": exc.selected_slot_type,
                 }
-                if (
-                    exc.matching_slot_id is not None
-                    and exc.matching_slot is not None
-                ):
-                    safe_slot_diagnostics.update({
-                        "correction_matching_slot_id": exc.matching_slot_id,
-                        "correction_matching_slot_type": exc.matching_slot.value,
-                    })
-
+            if exc.matching_slot_id is not None and exc.matching_slot_type is not None:
+                safe_slot_diagnostics.update({
+                    "correction_matching_slot_id": exc.matching_slot_id,
+                    "correction_matching_slot_type": exc.matching_slot_type,
+                })
             logger.warning(
                 "llm.intent.invalid_response",
                 extra={
                     "provider_role": "intent",
                     "provider_model": getattr(self.provider, "model", None),
-                    "error_type": type(exc).__name__,
-                    "validation_stage": validation_stage,
-                    "validation_code": validation_code,
-                    "validation_field": validation_field,
-                    "validation_reason": validation_reason,
+                    "error_type": exc.error_type,
+                    "validation_stage": exc.validation_stage,
+                    "validation_code": exc.validation_code,
+                    "validation_field": exc.validation_field,
+                    "validation_reason": exc.validation_reason,
                     **safe_slot_diagnostics,
                 },
             )
-            # Keep diagnostics useful without logging provider completions,
-            # player evidence, model-supplied values or raw exception text.
-            detail = f"invalid intent response at {validation_stage}: {validation_code}"
-            if validation_field is not None:
-                detail += f" (field={validation_field})"
+            detail = (
+                f"invalid intent response at {exc.validation_stage}: "
+                f"{exc.validation_code}"
+            )
+            if exc.validation_field is not None:
+                detail += f" (field={exc.validation_field})"
             raise IntentInterpreterError(
                 detail,
-                validation_stage=validation_stage,
-                validation_code=validation_code,
-                validation_field=validation_field,
-                validation_reason=validation_reason,
+                validation_stage=exc.validation_stage,
+                validation_code=exc.validation_code,
+                validation_field=exc.validation_field,
+                validation_reason=exc.validation_reason,
             ) from exc
+
+        analysis = validated.analysis
+        if validated.correction_status is not None:
+            logger.info(
+                "llm.intent.correction_completed",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "correction_status": validated.correction_status,
+                    "correction_count": len(validated.corrections),
+                    "requires_clarification": analysis.requires_clarification,
+                },
+            )
+            return analysis, validated.corrections
+
+        if validated.normalization_diagnostics is None:
+            raise IntentInterpreterError(
+                "validated normal intent response omitted normalization diagnostics"
+            )
+        self._log_normalization_diagnostics(validated.normalization_diagnostics)
+        logger.info(
+            "llm.intent.analysis_completed",
+            extra={
+                "provider_role": "intent",
+                "provider_model": getattr(self.provider, "model", None),
+                "result_family": analysis.category.value,
+                "schema_version": analysis.schema_version,
+                "step_count": len(analysis.steps),
+                "active_step_index": analysis.active_step_index,
+                "requires_clarification": analysis.requires_clarification,
+                "correction_count": len(validated.corrections),
+            },
+        )
+        return analysis
