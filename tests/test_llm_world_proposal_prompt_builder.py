@@ -14,7 +14,6 @@ from models.resolved_conversation_reference import (
 )
 from models.turn_context import TurnContext
 from models.world_state import WorldState
-from services.llm_prompt_contracts import render_untrusted_text
 from services.llm_world.llm_world_context_renderer import LLMWorldContextRenderer
 from services.llm_world.llm_world_proposal_prompt_builder import (
     LLMWorldProposalPromptBuilder,
