@@ -12,6 +12,7 @@ from services.context import ContextBuilder
 from services.discourse_context import DiscourseContextBuilder
 from services.llm_prompt_contracts import (
     COMMON_LLM_TRUST_CONTRACT,
+    render_untrusted_json,
     render_untrusted_text,
 )
 
@@ -1321,11 +1322,8 @@ El esquema JSON es el contrato estructural."""
         if pending_analysis is not None:
             pending_block = (
                 "=== INTERPRETACIÓN PENDIENTE (DATO NO CONFIABLE) ===\n"
-                + json.dumps(
-                    self._pending_summary(pending_analysis),
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                    sort_keys=True,
+                + render_untrusted_json(
+                    self._pending_summary(pending_analysis)
                 )
                 + "\n"
             )
