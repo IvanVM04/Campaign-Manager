@@ -981,9 +981,13 @@ def test_default_prompt_respects_campaign_tone_and_defers_mechanics():
     prompt = provider.last_prompt
     assert prompt is not None
 
-    # The configured campaign tone is included as context, but the
-    # default system prompt must not replace it with a fixed style.
-    assert "tone=serio" in prompt
+    # Campaign context is a reversible JSON string, separate from policy.
+    campaign_marker = "=== CONTEXTO DE CAMPAÑA (CADENA JSON NO CONFIABLE) ===\n"
+    campaign_value = prompt.rsplit(campaign_marker, 1)[1].split(
+        "\n\n=== CONTEXTO DEL MUNDO",
+        1,
+    )[0]
+    assert "tone=serio" in json.loads(campaign_value)
     assert "no impongas un tono predeterminado" in prompt
     assert "oscuro y épico" not in prompt
 
@@ -1069,7 +1073,7 @@ def test_narrative_prompt_keeps_hostile_context_and_player_text_as_json_data():
         ),
     )
     for index, (marker, end_marker) in enumerate(sections):
-        value = prompt.split(marker, 1)[1].split(end_marker, 1)[0]
+        value = prompt.rsplit(marker, 1)[1].split(end_marker, 1)[0]
         decoded = json.loads(value)
         if index == 0:
             assert hostile in decoded
