@@ -7,9 +7,10 @@ This is the navigation entry point for maintainers, coding agents and product wo
 - [V3 acceptance and SillyTavern checklist — 2026-11-23](quality/v3-sillytavern-acceptance-checklist-2026-11-23.md) — frozen Ollama gate, separate durable-runtime/SillyTavern evidence, and conservative HOLD V2 rule.
 ## Current source of truth — 2026-11-21
 
-**Prioridad técnica máxima:** programa de comprensión semántica y robustez del turno; roadmap reconciliado hasta la PR #310. V3 continúa desactivado por defecto y V2 es la autoridad de producción.
+**Prioridad técnica máxima:** programa de comprensión semántica y robustez del turno; roadmap reconciliado hasta la PR #311. V3 continúa desactivado por defecto y V2 es la autoridad de producción.
 - [Roadmap maestro de comprensión semántica — 2026-11-21](architecture/player-understanding-roadmap-2026-11-21.md) — fuente de verdad para PRs, dependencias, gates y estado de implementación.
 - [Contrato de IntentPromptBuilder — 2026-12-11](architecture/intent-prompt-builder-boundary-2026-12-11.md) — separación de construcción de prompts sin cambiar el contrato semántico ni las fronteras de evidencia.
+- [Contrato de validación de respuestas y correcciones — 2026-12-11](architecture/intent-response-validation-boundary-2026-12-11.md) — decodificación estricta, diagnósticos seguros y corrección tipada limitada al estado durable pendiente.
 - [Arquitectura objetivo de comprensión — 2026-11-21](architecture/player-understanding-target-architecture-2026-11-21.md) — modelo semántico v3, responsabilidades, autoridad, evidencia y migración v2→v3.
 - [Roadmap de evaluación semántica — 2026-11-21](quality/semantic-understanding-evaluation-roadmap-2026-11-21.md) — corpus, gold, graph scorer, métricas y gates propuestos.
 - [V3 acceptance and controlled ablations — 2026-11-22](quality/v3-acceptance-and-ablations-2026-11-22.md) — gates predeclarados, repeticiones, precision/recall por dimensión, matriz one-factor-at-a-time y runner Ollama opt-in.
@@ -37,7 +38,7 @@ Read these first. They describe the current product target, source-verified impl
 - [World-fact eligibility and persistence policy — 2026-11-20](architecture/player-world-fact-policy-2026-11-20.md) — PR #288: política backend de hechos persistentes, resolución canónica visible, escritura append-only de atributos, relaciones dirigidas/idempotentes y recibos ligados al checkpoint; todavía no conectada al runtime v2.
 - [Diseño de comprensión de lenguaje — 2026-11-19](architecture/player-language-understanding-architecture-2026-11-19.md) — snapshot histórico del pipeline v2 y del trabajo estructural #267–#272; no describe el diseño objetivo propuesto el 20 de noviembre.
 - [Documentation freshness audit](architecture/documentation-audit-2026-11-18.md) — file-by-file classification, stale statements found, documents updated, historical material retained and remaining documentation gaps.
-- [Current NLU roadmap](architecture/player-understanding-roadmap-2026-11-21.md) — maximum-priority, merge-tracked implementation sequence, reconciled through PR #310. The 18 November quality roadmap is now a historical snapshot for its original broader quality scope.
+- [Current NLU roadmap](architecture/player-understanding-roadmap-2026-11-21.md) — maximum-priority, merge-tracked implementation sequence, reconciled through PR #311. The 18 November quality roadmap is now a historical snapshot for its original broader quality scope.
 - [Quickstart for the current MVP](mvp-quickstart.md) — executable local setup through the current SillyTavern integration; explicitly lists what is not yet implemented.
 - [README](../README.md) — project overview, quick setup, route summary and top-level engineering navigation.
 - [AGENTS.md](../AGENTS.md) — mandatory contributor/coding-agent instructions.
