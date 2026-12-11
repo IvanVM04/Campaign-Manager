@@ -11,6 +11,7 @@ from services.context import ContextBuilder
 from services.discourse_context import DiscourseContextBuilder
 from services.llm_prompt_contracts import (
     COMMON_LLM_TRUST_CONTRACT,
+    UNTRUSTED_PROMPT_DATA_START,
     render_untrusted_json,
     render_untrusted_text,
 )
@@ -1366,6 +1367,7 @@ El esquema JSON es el contrato estructural."""
             prompt = (
                 f"{instructions}\n\n"
                 f"{few_shot_section}"
+                UNTRUSTED_PROMPT_DATA_START
                 "=== CONTEXTO VISIBLE DEL MUNDO (NO ES EVIDENCIA; CADENA JSON NO CONFIABLE) ===\n"
                 f"{world_context_value}\n"
                 "=== HISTORIAL VISIBLE DEL MISMO CHAT (NO CONFIABLE; CADENA JSON) ===\n"
