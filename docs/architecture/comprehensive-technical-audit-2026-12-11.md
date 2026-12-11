@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11  
 **Branch:** `audit/comprehensive-technical-audit-2026-12-11`  
-**Code Baseline:** Current `feat/v3-manual-roll-same-node-pr305` (main + PRs #301–#305 chain)  
+**Code Baseline:** `main` at audit PR merge commit `766b98a11f5215276855f0aff15c4d78e68e56da` (2026-12-11).  
 **Schema Version:** 35  
 **Scope:** Full codebase — architecture, code quality, testing, dependencies, documentation, security, performance, and maintainability
 
@@ -19,6 +19,40 @@ Campaign Manager is a **well-structured modular monolith** with strong architect
 - **Security by design**: LLM output treated as untrusted, no direct DB writes, player-safe visibility filters
 
 **Critical gaps remain**: Multi-PJ control, NPC delegation, configurable uncertainty thresholds, full campaign import/export, first-party UI, and live-model quality baselines are all product requirements not yet implemented.
+
+
+## Post-merge reconciliation — 2026-12-11
+
+This section supersedes any conflicting status, counts or recommendations below. It was added after checking the merged audit against the actual main tree and the GitHub Actions run for audit PR #308.
+
+### Verified baseline at PR #308
+
+- Main commit: 766b98a11f5215276855f0aff15c4d78e68e56da.
+- Database schema: version 35.
+- PR #308 CI: **2,745 passed, 26 deselected**, 85.01% combined line/branch coverage.
+- Ruff, repository-wide and required-scope Pyright, JavaScript tests, PowerShell runner tests and CodeQL passed.
+- The 26 deselected tests are the opt-in live-LLM tests; this CI result is not a live Ollama acceptance run and does not prove SillyTavern end-to-end acceptance.
+
+### Corrections to the findings
+
+1. **V3 durable execution is integrated, not merely shadow-only.** PRs #301–#305 wired the V3 action-graph runtime into DurableTurnExecutionService, including persisted checkpoints, staged progress, same-node target clarification and manual-roll continuation. Action execution remains opt-in and disabled by default; V2 remains the production authority. Character-operation virtual projection is still unsupported and fails closed.
+2. **World-fact policy exists as a distinct opt-in path.** PR #298 added durable fact receipts and prepared-operation persistence under the planning lease/CAS boundary. Do not describe the runtime as requiring a new checkpoint schema or as wholly unintegrated.
+3. **Migration test infrastructure already exists.** tests/test_migrations.py exercises upgrade, isolation, idempotency and registry contracts, including migrations 011–015 and 021–035 and an upgrade from schema 21 to the current schema. Coverage is not exhaustive for every historical transition, so the remaining work is to identify specific missing upgrade paths and drift checks—not to create a migration test framework from scratch. The project is forward-only; down-migration tests are not an appropriate requirement.
+4. **Service package guides already exist.** The eight capability packages (campaign, characters, combat, context, llm_world, providers, turns and world) have package README guides. A task to write those same guides is therefore not actionable; improve or reconcile them only when a concrete documentation gap is found.
+5. **The legacy MechanicsAdjudicator.understand() API is a compatibility surface, not the production route.** The application composition root sets allow_legacy_combined_understanding=False; remaining references include compatibility tests and the explicitly gated fallback. Removal requires a call-site/compatibility inventory and should not be treated as a blind deletion prerequisite for V3.
+6. **Prompt injection needs a trust-boundary review, not destructive character stripping.** Player text is untrusted prompt data, but removing strings such as {{ or <| indiscriminately can corrupt legitimate input and is not a complete prompt-injection defense. Preserve the player's text, delimit it as untrusted data, constrain model output, validate evidence and authority deterministically, and add adversarial regression cases.
+7. **The database maintenance path is an operator-controlled CLI path.** Allowing backups/restores outside DATA_DIR is useful and not, by itself, proof of path traversal. Keep explicit restore confirmation and document trusted-operator/file-permission assumptions. Add path restrictions only if a future interface accepts paths from an untrusted caller.
+8. **The live-model baseline is stale, but the absence is specific.** The audit's 2,188-test/85.23% figures are a historical baseline, not the PR #308 CI result. Run the current Ollama acceptance matrix against a pinned candidate commit after PR #307 and the V3 integration work; keep live acceptance separate from deterministic CI.
+
+### Test-regression correction in PR #308
+
+The merge of PR #308 removed two parameterized regression tests that had been added to the PR #305 candidate:
+
+- test_v3_target_clarification_resume_rejects_invalid_durable_identity — 7 invalid durable-identity cases.
+- test_v3_manual_roll_resume_rejects_invalid_durable_identity — 8 invalid durable-identity cases.
+
+That is a loss of **15 negative regression cases**. The corrective follow-up restores both tests. The PR #308 CI count above describes the merged audit head before this restoration; the corrective branch must produce a fresh green run and maintain the enforced 85.0% combined coverage floor before merge.
+
 
 ---
 
@@ -154,9 +188,9 @@ max(0, self.max_context_tokens // 24)
 
 | Metric | Value |
 |--------|-------|
-| Deterministic tests | 2,188 passed |
-| `real_llm` tests | 22 deselected |
-| Combined coverage | 85.23% (line 88.8%, branch 75.9%) |
+| Deterministic tests (PR #308 CI) | 2,745 passed |
+| `real_llm` tests (PR #308 CI) | 26 deselected |
+| Combined coverage (PR #308 CI) | 85.01% |
 | Ruff | ✅ |
 | Pyright (required scopes) | ✅ |
 | Pyright (repo-wide) | ✅ |
@@ -252,13 +286,7 @@ nlp-pilot = ["stanza==1.15.1"]
 
 ### 5.2 Documentation Gaps
 
-| Missing Document | Needed For |
-|------------------|------------|
-| **Service README.md files** | Each `services/*/README.md` — only `campaign`, `characters`, `combat`, `context`, `llm_world`, `providers`, `turns`, `world` have guides per `docs/README.md` |
-| **API reference** | OpenAPI/Swagger is runtime-only; no static reference |
-| **Migration guide** | `migrations.py` has 35 migrations but no per-migration docs |
-| **Deployment/operations guide** | SQLite backup/restore, WAL, migration runbook |
-| **Contributor onboarding** | `AGENTS.md` is good but no "first PR" walkthrough |
+The eight capability packages already have README guides. Do not create duplicate package guides; reconcile them when implementation changes. Remaining candidates are a static API reference, a migration-policy guide, a deployment/operations runbook for SQLite backup/restore and WAL, and a focused contributor first-PR walkthrough alongside AGENTS.md.
 
 ### 5.3 Documentation Drift Risk
 
@@ -298,15 +326,14 @@ nlp-pilot = ["stanza==1.15.1"]
 
 #### C. LLM Prompt Injection
 
-- Player input directly embedded in prompts (`evidence_text`, `player_input`)
-- No sanitization of `{{`, `}}`, `<|`, `|>` etc. that could affect Ollama
-- **Recommendation**: Add input sanitization in `IntentInterpreter._build_prompt`
+- Player input is untrusted data supplied to model prompts (`evidence_text`, `player_input`).
+- Character stripping alone is not a sufficient mitigation and can corrupt legitimate player text.
+- **Recommendation**: Audit instruction/data separation, explicitly delimit untrusted player content, retain strict structured-output and evidence validation, and add adversarial prompt-injection regression tests.
 
-#### D. Path Traversal in Migration Scripts
+#### D. Operator-Supplied Paths in Database Maintenance
 
-- `scripts/db_maintenance.py` uses `Path` for backup/restore
-- No validation that backup path stays within `DATA_DIR`
-- **Recommendation**: Add `resolve().is_relative_to(DATA_DIR)` check
+- `scripts/db_maintenance.py` accepts explicit filesystem paths for offline backup and restore; selecting a location outside `DATA_DIR` is a supported operator workflow, not automatically a vulnerability.
+- **Recommendation**: Preserve explicit restore confirmation, document trusted-operator and file-permission assumptions, and add path restrictions only if paths ever come from an untrusted API/client.
 
 ---
 
@@ -518,7 +545,7 @@ nlp-pilot = ["stanza==1.15.1"]
 | 15 | Add fixture validation test | Dev | 1 day |
 | 16 | Add `tiktoken` optional dependency for accurate token counting | Dev | 0.5 day |
 | 17 | Archive pre-2026-11-18 docs to `docs/architecture/ARCHIVE/` | Dev | 0.5 day |
-| 18 | Write service README.md for all 8 capability packages | Dev | 2–3 days |
+| 18 | Reconcile existing service guides with current runtime contracts | Dev | As needed |
 | 19 | Add deployment/operations guide | Dev | 1–2 days |
 
 ### P3 — Low (Nice to Have)
@@ -538,7 +565,7 @@ Campaign Manager is **architecturally sound** with discipline that exceeds many 
 
 **The primary risks are not architectural — they are product completeness and live-model validation:**
 
-1. **Live-model quality unknown** — No post-PR#271 baseline; semantic understanding gaps unmeasured
+1. **Live-model quality requires remeasurement** — run the pinned Ollama acceptance matrix after PR #307 and the durable V3 integration; deterministic CI does not replace this evidence
 2. **Product gaps** — Multi-PJ, NPC delegation, uncertainty thresholds, campaign import/export, first-party UI all pending
 3. **Technical debt in NLU pipeline** — `IntentInterpreter` and `MechanicsAdjudicator` need decomposition before V3 integration
 
