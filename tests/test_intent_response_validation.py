@@ -60,7 +60,7 @@ def test_normal_response_is_strictly_normalized_and_returns_diagnostics():
     ("raw", "stage", "code"),
     [
         ("{not-json", "json_decode", "malformed_json"),
-        ('["not", "an object"]', "top_level_contract", "invalid_top_level_contract"),
+        ('["not", "an object"]', "top_level_contract", "invalid_type"),
         (
             json.dumps({"intent_analysis": _payload(), "unexpected": True}),
             "top_level_contract",
