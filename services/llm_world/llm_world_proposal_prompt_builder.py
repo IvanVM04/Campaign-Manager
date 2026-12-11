@@ -16,6 +16,7 @@ from models.world_context_projection import WorldContextProjection, estimate_tok
 from services.discourse_context import DiscourseContextBuilder
 from services.llm_prompt_contracts import (
     COMMON_LLM_TRUST_CONTRACT,
+    render_untrusted_json,
     render_untrusted_text,
 )
 
@@ -370,9 +371,11 @@ class LLMWorldProposalPromptBuilder:
         ]
         typed_reference_block = "\n".join(typed_reference_lines) or "(sin referencias tipadas resueltas)"
         intent_block = (
-            intent_analysis.to_json()
+            render_untrusted_json(json.loads(intent_analysis.to_json()))
             if intent_analysis is not None
-            else "(sin análisis v1; no asumir que una acción ocurrió)"
+            else render_untrusted_text(
+                "(sin análisis v1; no asumir que una acción ocurrió)"
+            )
         )
 
         priority_terms: list[str] = []
