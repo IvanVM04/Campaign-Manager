@@ -894,14 +894,13 @@ Devuelve solo JSON que cumpla exactamente el esquema mecánico."""
 
         def compact_section(section_name: str) -> None:
             nonlocal world_context, history_block, campaign_summary
-            nonlocal discourse_block, conversation_context, character_block
+            nonlocal discourse_block, conversation_context
             original = {
                 "world_context": world_context,
                 "history": history_block,
                 "campaign_summary": campaign_summary,
                 "discourse": discourse_block,
                 "conversation_context": conversation_context,
-                "character_block": character_block,
             }[section_name]
             if not original:
                 return
@@ -925,8 +924,6 @@ Devuelve solo JSON que cumpla exactamente el esquema mecánico."""
                     discourse_block = candidate
                 elif section_name == "conversation_context":
                     conversation_context = candidate
-                else:
-                    character_block = candidate
 
                 if current_prompt_fits():
                     best = candidate
@@ -944,8 +941,6 @@ Devuelve solo JSON que cumpla exactamente el esquema mecánico."""
                 discourse_block = best
             elif section_name == "conversation_context":
                 conversation_context = best
-            else:
-                character_block = best
 
         for section_name in (
             "world_context",
@@ -953,7 +948,6 @@ Devuelve solo JSON que cumpla exactamente el esquema mecánico."""
             "campaign_summary",
             "discourse",
             "conversation_context",
-            "character_block",
         ):
             if current_prompt_fits():
                 break
