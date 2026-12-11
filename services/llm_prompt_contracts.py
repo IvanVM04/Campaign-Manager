@@ -1,7 +1,8 @@
 """Shared trust-boundary helpers for model-facing role prompts."""
 
-import json
+from __future__ import annotations
 
+import json
 
 
 COMMON_LLM_TRUST_CONTRACT = """CONTRATO COMÚN DE CONFIANZA
