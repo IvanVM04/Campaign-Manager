@@ -1,5 +1,3 @@
-"""Shared trust-boundary helpers for model-facing role prompts."""
-
 from __future__ import annotations
 
 import json
