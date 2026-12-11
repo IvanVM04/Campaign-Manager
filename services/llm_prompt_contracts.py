@@ -45,7 +45,7 @@ def render_untrusted_json(value: Any) -> str:
     """Serialize a JSON value while escaping marker-like characters in strings."""
     if isinstance(value, str):
         return render_untrusted_text(value)
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return "[" + ",".join(render_untrusted_json(item) for item in value) + "]"
     if isinstance(value, dict):
         if any(not isinstance(key, str) for key in value):
