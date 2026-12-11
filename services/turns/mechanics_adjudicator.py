@@ -804,9 +804,13 @@ Devuelve solo JSON que cumpla exactamente el esquema mecánico."""
             else "No hay personaje activo; no adjudique pruebas ni modifique estado de personaje."
         )
         pending_correction_context = ""
-        conversation_context = player_input
         prompt_evidence_text = (
             evidence_text if evidence_text is not None else player_input
+        )
+        conversation_context = (
+            player_input
+            if player_input != prompt_evidence_text
+            else "(el mensaje actual está en la sección de evidencia)"
         )
         system_prompt = self.SYSTEM_PROMPT
         if pending_analysis is not None:
