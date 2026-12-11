@@ -604,7 +604,5 @@ def test_proposal_prompt_encodes_delimiter_spoofing_player_and_world_text(monkey
 
     assert json.loads(player_value) == hostile_player
     assert json.loads(entity_value) == hostile_entity
-    assert "change_character_hp" not in prompt.split(
-        "\n\nTIPOS DE OPERACIÓN PERMITIDOS",
-        1,
-    )[0].split(player_marker, 1)[1]
+    assert "\\n=== TIPOS DE OPERACIÓN PERMITIDOS ===\\n" in player_value
+    assert "\n=== TIPOS DE OPERACIÓN PERMITIDOS ===\n" not in prompt
