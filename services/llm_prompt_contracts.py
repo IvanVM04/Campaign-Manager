@@ -1,7 +1,6 @@
 """Shared trust-boundary helpers for model-facing role prompts."""
 
 import json
-import typing
 
 
 COMMON_LLM_TRUST_CONTRACT = """CONTRATO COMÚN DE CONFIANZA
@@ -41,7 +40,7 @@ def render_untrusted_text(value: str) -> str:
     )
 
 
-def render_untrusted_json(value: typing.Any) -> str:
+def render_untrusted_json(value: object) -> str:
     """Serialize a JSON value while escaping marker-like characters in strings."""
     if isinstance(value, str):
         return render_untrusted_text(value)
