@@ -29,7 +29,7 @@ def test_native_turn_commits_before_narration_and_completes_durably():
     committed_resolution = narrative_calls[0].split(
         resolution_marker,
         1,
-    )[1].split("\\n\\n=== RESPUESTA DEL DUNGEON MASTER", 1)[0]
+    )[1].split("\n\n=== RESPUESTA DEL DUNGEON MASTER", 1)[0]
     decoded_resolution = json.loads(committed_resolution)
     assert '"operations": []' in decoded_resolution
 
