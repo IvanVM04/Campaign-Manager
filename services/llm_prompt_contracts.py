@@ -54,7 +54,7 @@ def render_untrusted_json(value: Any) -> str:
             "{"
             + ",".join(
                 render_untrusted_text(key) + ":" + render_untrusted_json(item)
-                for key, item in value.items()
+                for key, item in sorted(value.items())
             )
             + "}"
         )
