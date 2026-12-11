@@ -343,12 +343,12 @@ def test_prompt_contains_expected_sections():
     assert prompt is not None
 
     assert (
-        "=== CONTEXTO DEL MUNDO ==="
+        "=== CONTEXTO DEL MUNDO (CADENA JSON NO CONFIABLE) ==="
         in prompt
     )
 
     assert (
-        "=== ACCIÓN DEL JUGADOR ==="
+        "=== ACCIÓN DEL JUGADOR (CADENA JSON; EVIDENCIA LITERAL) ==="
         in prompt
     )
 
@@ -841,7 +841,7 @@ def test_campaign_context_is_included_in_prompt():
     assert prompt is not None
 
     assert (
-        "=== CONTEXTO DE CAMPAÑA ==="
+        "=== CONTEXTO DE CAMPAÑA (CADENA JSON NO CONFIABLE) ==="
         in prompt
     )
 
@@ -1079,7 +1079,11 @@ def test_narrative_prompt_keeps_hostile_context_and_player_text_as_json_data():
         ),
         (
             "=== ACCIÓN DEL JUGADOR (CADENA JSON; EVIDENCIA LITERAL) ===\n",
-            "\n\n=== RESULTADO MECÁNICO",
+            (
+                "\n\n=== RESULTADO MECÁNICO"
+                if "=== RESULTADO MECÁNICO CONFIRMADO POR EL MOTOR (CADENA JSON) ===" in prompt
+                else "\n\n=== RESPUESTA DEL DUNGEON MASTER"
+            ),
         ),
         (
             ("=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS "
