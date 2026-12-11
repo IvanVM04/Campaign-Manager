@@ -138,7 +138,7 @@ def test_prompt_builder_keeps_delimiter_spoofing_text_inside_reversible_data_val
         "=== EVIDENCIA ESCRITA POR EL JUGADOR "
         "(ÚNICA FUENTE DE CITAS Y MENCIONES; CADENA JSON) ===\n"
     )
-    evidence_value = prompt.split(evidence_marker, 1)[1].split(
+    evidence_value = prompt.rsplit(evidence_marker, 1)[1].split(
         "\n=== JSON ===",
         1,
     )[0]
@@ -146,7 +146,7 @@ def test_prompt_builder_keeps_delimiter_spoofing_text_inside_reversible_data_val
         "=== CONTEXTO VISIBLE DEL MUNDO "
         "(NO ES EVIDENCIA; CADENA JSON NO CONFIABLE) ===\n"
     )
-    context_value = prompt.split(context_marker, 1)[1].split(
+    context_value = prompt.rsplit(context_marker, 1)[1].split(
         "\n=== HISTORIAL VISIBLE",
         1,
     )[0]
