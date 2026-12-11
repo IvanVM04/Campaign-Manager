@@ -23,7 +23,7 @@ class CombinedMechanicsFakeProvider(FakeLLMProvider):
             "=== EVIDENCIA ESCRITA POR EL JUGADOR "
             "(CADENA JSON; ÚNICA FUENTE PARA CITAS, MENCIONES DE OBJETIVOS Y ATRIBUCIÓN) ===\n"
         )
-        marker_index = prompt.find(marker)
+        marker_index = prompt.rfind(marker)
         if marker_index < 0:
             raise ValueError("mechanics prompt is missing player-authored evidence")
         evidence_start = marker_index + len(marker)
@@ -37,7 +37,6 @@ class CombinedMechanicsFakeProvider(FakeLLMProvider):
         evidence_text = json.loads(encoded_evidence)
         if not isinstance(evidence_text, str) or not evidence_text.strip():
             raise ValueError("mechanics prompt has invalid player-authored evidence")
-
 
         analysis = PlayerIntentAnalysis.conservative_legacy(evidence_text)
         # Keep the legacy lexical classifier as a test convenience, but emit
