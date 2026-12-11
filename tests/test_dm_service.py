@@ -1082,8 +1082,8 @@ def test_narrative_prompt_keeps_hostile_context_and_player_text_as_json_data():
             "\n\n=== RESULTADO MECÁNICO",
         ),
         (
-            "=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS "
-            "(FUENTE DE VERDAD; CADENA JSON) ===\n",
+            ("=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS "
+             "(FUENTE DE VERDAD; CADENA JSON) ===\n"),
             "\n\n=== RESPUESTA DEL DUNGEON MASTER",
         ),
     )
