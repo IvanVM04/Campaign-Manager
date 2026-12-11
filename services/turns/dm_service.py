@@ -7,6 +7,10 @@ from typing import Any
 from models.mechanics import MechanicsResult
 from models.turn_context import TurnContext
 from services.context import ContextBuilder
+from services.llm_prompt_contracts import (
+    COMMON_LLM_TRUST_CONTRACT,
+    render_untrusted_text,
+)
 from services.providers import LLMProvider
 
 logger = logging.getLogger(__name__)
@@ -152,10 +156,15 @@ class DMService:
             or ContextBuilder()
         )
 
-        self.system_prompt = (
+        configured_system_prompt = (
             system_prompt.strip()
             if system_prompt is not None
             else self.DEFAULT_SYSTEM_PROMPT
+        )
+        self.system_prompt = (
+            COMMON_LLM_TRUST_CONTRACT
+            + "\n"
+            + configured_system_prompt
         )
 
     # ============================================================
@@ -353,25 +362,26 @@ class DMService:
         return (
             f"{self.system_prompt}\n"
             "\n"
-            "=== CONTEXTO DE CAMPAÑA ===\n"
-            f"{campaign_context}\n"
+            "=== CONTEXTO DE CAMPAÑA (CADENA JSON NO CONFIABLE) ===\n"
+            f"{render_untrusted_text(campaign_context)}\n"
             "\n"
-            "=== CONTEXTO DEL MUNDO ===\n"
-            f"{context}\n"
+            "=== CONTEXTO DEL MUNDO (CADENA JSON NO CONFIABLE) ===\n"
+            f"{render_untrusted_text(context)}\n"
             "\n"
-            "=== ACCIÓN DEL JUGADOR ===\n"
-            f"{player_input}\n"
+            "=== ACCIÓN DEL JUGADOR (CADENA JSON; EVIDENCIA LITERAL) ===\n"
+            f"{render_untrusted_text(player_input)}\n"
             "\n"
             + (
-                "=== RESULTADO MECÁNICO CONFIRMADO POR EL MOTOR ===\n"
-                + mechanics_result.to_prompt_text()
+                "=== RESULTADO MECÁNICO CONFIRMADO POR EL MOTOR (CADENA JSON) ===\n"
+                + render_untrusted_text(mechanics_result.to_prompt_text())
                 + "\n\n"
                 if mechanics_result is not None
                 else ""
             )
             + (
-                "=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS (FUENTE DE VERDAD) ===\n"
-                + committed_resolution
+                "=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS "
+                "(FUENTE DE VERDAD; CADENA JSON) ===\n"
+                + render_untrusted_text(committed_resolution)
                 + "\n\n"
                 if committed_resolution is not None
                 else ""
