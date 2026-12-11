@@ -19,30 +19,24 @@ class CombinedMechanicsFakeProvider(FakeLLMProvider):
         if self.response is None:
             raise ValueError("a fixed mechanics response is required")
 
-        marker = "=== EVIDENCIA ESCRITA POR EL JUGADOR"
-        marker_index = prompt.find(marker)
+        marker = (
+            "=== EVIDENCIA ESCRITA POR EL JUGADOR "
+            "(CADENA JSON; ÚNICA FUENTE PARA CITAS, MENCIONES DE OBJETIVOS Y ATRIBUCIÓN) ===\n"
+        )
+        marker_index = prompt.rfind(marker)
         if marker_index < 0:
             raise ValueError("mechanics prompt is missing player-authored evidence")
-        header_end = prompt.find(") ===", marker_index)
-        if header_end < 0:
-            raise ValueError("mechanics prompt has an invalid evidence section")
-        evidence_start = header_end + len(") ===")
-        escaped_newline = chr(92) + "n"
-        while evidence_start < len(prompt) and (
-            prompt[evidence_start].isspace()
-            or prompt.startswith(escaped_newline, evidence_start)
-        ):
-            evidence_start += 2 if prompt.startswith(escaped_newline, evidence_start) else 1
+        evidence_start = marker_index + len(marker)
         evidence_end = prompt.find(
-            "El contexto completo puede contener",
+            "\nEl contexto completo puede contener",
             evidence_start,
         )
         if evidence_end < 0:
             raise ValueError("mechanics prompt has an unterminated evidence section")
-        evidence_text = prompt[evidence_start:evidence_end]
-        evidence_text = evidence_text.replace(escaped_newline, " ").strip()
-        if not evidence_text:
-            raise ValueError("mechanics prompt has empty player-authored evidence")
+        encoded_evidence = prompt[evidence_start:evidence_end].removesuffix("\n")
+        evidence_text = json.loads(encoded_evidence)
+        if not isinstance(evidence_text, str) or not evidence_text.strip():
+            raise ValueError("mechanics prompt has invalid player-authored evidence")
 
         analysis = PlayerIntentAnalysis.conservative_legacy(evidence_text)
         # Keep the legacy lexical classifier as a test convenience, but emit

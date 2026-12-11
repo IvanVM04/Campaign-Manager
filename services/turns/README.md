@@ -18,20 +18,24 @@ not existing behavior of this package.
 
 ## Package modules
 
-- `dm_service.py` — generates presentation prose from committed evidence.
+- `dm_service.py` — generates presentation prose from committed evidence; campaign/world context, player action, mechanics and committed-resolution values are inserted as reversible JSON strings under the shared trust contract.
 - `turn_execution_lock.py` — canonical process-local lock for short cache snapshot, read-projection and commit critical sections; it must not be held during provider planning or narration.
 - `turn_resolution_codec.py` — canonical JSON codec for durable resolution records.
 - `intent_interpreter.py` — provider orchestration, one coherent `PlayerIntentAnalysis` request, prompt-builder façade and content-free telemetry; response decoding/validation is delegated to `intent_response_validator.py`, while edit-only pending corrections are owned by `pending_intent_correction_protocol.py`.
-- `intent_prompt_builder.py` — owns the v2 normal/correction prompt templates, category hints, bounded world/history/discourse rendering, pending-state context and UTF-8 prompt budgeting. It never calls the provider or validates/persists model output.
+- `intent_prompt_builder.py` — owns the v2 normal/correction prompt templates, category hints, bounded world/history/discourse rendering, pending-state context and UTF-8 prompt budgeting. Dynamic text is encoded as reversible JSON strings and pending DTOs as escaped JSON structures; evidence is not destructively sanitized. It never calls the provider or validates/persists model output.
 - `intent_response_validator.py` — strict top-level JSON contract decoding, normal-intent normalization delegation and stable privacy-safe validation diagnostics for one structured response. It has no provider or persistence dependency.
 - `pending_intent_correction_protocol.py` — edit-only correction status/selector protocol, immutable catalogue binding, literal evidence checks, atomic typed edits and final no-untyped-change verification. It cannot authorize mechanics or writes.
 - `intent_normalization_pipeline.py` — deterministic provider-payload normalization, strict versioned model decoding and content-free stage diagnostics. It does not call the provider, resolve canonical IDs or authorize writes.
-- `mechanics_adjudicator.py` — consumes only the validated active step and compact mechanical context; returns a `MechanicsDecision` without re-interpreting the utterance. Deterministic rules code rolls dice and applies results.
-- `turn_resolution_service.py` — prepares structured proposals from player intent and coordinates retrieval/reference resolution.
+- `mechanics_adjudicator.py` — consumes only the validated active step and compact mechanical context; prompt-facing JSON structures and context strings escape chat/template markers. It returns a `MechanicsDecision` without re-interpreting the utterance. Deterministic rules code rolls dice and applies results.
+- `turn_resolution_service.py` — prepares structured proposals from player intent and coordinates retrieval/reference resolution; `LLMWorldProposalPromptBuilder` encodes dynamic world/player values and the one-shot repair validator re-encodes invalid model output.
 - `player_action_selector.py` — deterministic, backend-only v3 action graph selector. It accepts a validated interpretation and canonical references resolved by trusted application code; the selector itself does not execute actions.
 - `v3_compound_action_runtime.py` — consolidated PR #305 runtime bridge (successive drafts #301–#304 are superseded) that executes bounded V3 action graphs through the planning adapter and durable orchestrator, persists per-node staged progress under lease/CAS, builds detached virtual world projections for dependent actions, supports same-node target clarification and manual-roll continuation, and returns one aggregate plan plus per-action outcome evidence. Character-operation virtual projection remains unsupported and fails closed.
 - `world_fact_policy.py` — deterministic, backend-only v3 fact eligibility and operation builder. It requires player assertion evidence, permanent positive status, visible canonical endpoint bindings and exact candidate membership; it emits typed operations/receipts but does not commit world state or run in the current production route.
 - Durable turn collaborators own challenge, clarification, manual-roll, execution, commit, recovery and narration phases.
+
+## Prompt trust boundary — PR #312
+
+Dynamic player/world/history/model text is untrusted data, even when it appears in a previously generated DTO or a validation error. The shared `services.llm_prompt_contracts` helpers render strings and typed JSON structures with reversible JSON escapes, including common chat-control/template markers. This prevents text values from creating new prompt sections; it does not guarantee that a model ignores persuasive instructions inside the value. Strict response decoding, literal evidence checks, canonical backend resolution, operation allowlists, deterministic mechanics and domain commit remain authoritative. See [the prompt-injection threat model](../../docs/architecture/prompt-injection-threat-model-2026-12-11.md).
 
 ## Active NLU program — 2026-11-21
 

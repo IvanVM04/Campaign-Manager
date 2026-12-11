@@ -1,6 +1,6 @@
 # IntentPromptBuilder boundary — 2026-12-11
 
-**Status:** introduced by PR #310; awaiting required CI and merge.  
+**Status:** established by merged PR #310; prompt-data trust hardening added by PR #312 (open).  
 **Code baseline:** `main` at `29fabd462adc3e5d3a93719295d3f46308816c88` (PR #309).  
 **Owner:** `services.turns.intent_prompt_builder.IntentPromptBuilder`.
 
@@ -47,6 +47,10 @@ This extraction does not sanitize or rewrite player text. Prompt-injection harde
 ## Validation scope
 
 Deterministic CI covers the compatibility façades and the existing prompt, discourse, correction, V3 preview and byte-budget tests. The full Ollama benchmark and manual SillyTavern acceptance are separate gates and are **not claimed as run by this PR**.
+
+## Prompt-data trust hardening — PR #312
+
+The production v2 prompt now renders world context, same-chat history, discourse, conversation context and player evidence as reversible JSON string values. Pending-state summaries are encoded as JSON structures whose string content escapes chat/template marker characters. UTF-8 byte accounting uses the encoded representation. Context content remains data, not prompt authority, and can be decoded to the exact original evidence; no destructive text sanitizer or evidence rewrite is used. This is defense in depth only: semantic interpretation remains untrusted and strict response/evidence validation plus backend authority remain mandatory. See [the prompt-injection threat model](prompt-injection-threat-model-2026-12-11.md).
 
 ## Deferred decomposition
 

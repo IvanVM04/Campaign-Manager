@@ -34,6 +34,12 @@
 - Do not import `services.context` from `services.llm_world`; the turn/application boundary passes the shared typed projection.
 
 
+## Prompt-data trust boundary — PR #312 (open)
+
+Dynamic strings in the player intent, history/discourse, world projection, resolved-reference rendering and confirmed mechanics summary are encoded as reversible JSON string values. The shared typed intent analysis retains its JSON object/array shape while its string keys/values are escaped so marker-like content cannot forge prompt sections. Context compaction replaces a value only inside its named section, so identical text inside the canonical intent DTO is not rewritten. The bounded repair request treats both the validation error and invalid completion as untrusted JSON strings; truncation budgets the encoded representation and remains one-shot.
+
+This prevents structural heading/newline spoofing and escapes common chat/template markers. It is not a semantic prompt-injection detector and does not guarantee model obedience. The operation registry/parser and world application boundary remain the authorities for accepted operation types, canonical references, domain validity and writes. Player evidence is preserved exactly after JSON decoding; no destructive sanitizer is introduced. See [the prompt-injection threat model](prompt-injection-threat-model-2026-12-11.md).
+
 ## Evaluation and acceptance
 
 Deterministic contracts are kept in the normal test suite; real-model probes
