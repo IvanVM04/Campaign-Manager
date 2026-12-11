@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+import typing
 
 
 COMMON_LLM_TRUST_CONTRACT = """CONTRATO COMÚN DE CONFIANZA
@@ -43,7 +43,7 @@ def render_untrusted_text(value: str) -> str:
     )
 
 
-def render_untrusted_json(value: Any) -> str:
+def render_untrusted_json(value: typing.Any) -> str:
     """Serialize a JSON value while escaping marker-like characters in strings."""
     if isinstance(value, str):
         return render_untrusted_text(value)
