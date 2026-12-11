@@ -18,7 +18,7 @@ from services.context import ContextBuilder
 from services.providers import LLMProvider
 
 from .intent_normalization_pipeline import IntentNormalizationPipeline
-from .intent_prompt_builder import IntentPromptBuildError, IntentPromptBuilder
+from .intent_prompt_builder import IntentPromptBuilder, IntentPromptBuildError
 from .intent_response_schema import (
     INTENT_ANALYSIS_RESPONSE_SCHEMA,
     INTENT_CORRECTION_RESPONSE_SCHEMA,
