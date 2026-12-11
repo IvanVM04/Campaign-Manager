@@ -21,7 +21,8 @@ not existing behavior of this package.
 - `dm_service.py` — generates presentation prose from committed evidence.
 - `turn_execution_lock.py` — canonical process-local lock for short cache snapshot, read-projection and commit critical sections; it must not be held during provider planning or narration.
 - `turn_resolution_codec.py` — canonical JSON codec for durable resolution records.
-- `intent_interpreter.py` — prompt/provider orchestration and pending-correction interaction for one coherent, evidence-bound `PlayerIntentAnalysis` response; action steps, frames, relations, discourse and attribution remain one semantic unit.
+- `intent_interpreter.py` — provider orchestration, one coherent `PlayerIntentAnalysis` request, response handling/normalization and pending-correction interaction; it preserves compatibility façades for existing prompt consumers.
+- `intent_prompt_builder.py` — owns the v2 normal/correction prompt templates, category hints, bounded world/history/discourse rendering, pending-state context and UTF-8 prompt budgeting. It never calls the provider or validates/persists model output.
 - `intent_normalization_pipeline.py` — deterministic provider-payload normalization, strict versioned model decoding and content-free stage diagnostics. It does not call the provider, resolve canonical IDs or authorize writes.
 - `mechanics_adjudicator.py` — consumes only the validated active step and compact mechanical context; returns a `MechanicsDecision` without re-interpreting the utterance. Deterministic rules code rolls dice and applies results.
 - `turn_resolution_service.py` — prepares structured proposals from player intent and coordinates retrieval/reference resolution.
