@@ -8,7 +8,10 @@ from models.session_state import SessionState
 from models.turn_context import TurnContext
 from models.world_state import WorldState
 from services.context import ContextBuilder
-from services.llm_prompt_contracts import render_untrusted_text
+from services.llm_prompt_contracts import (
+    UNTRUSTED_PROMPT_DATA_START,
+    render_untrusted_text,
+)
 from services.providers import FakeLLMProvider
 from services.turns import IntentInterpreter
 from tests.player_turn_interpretation_v3_shadow import (
@@ -132,6 +135,7 @@ def _v2_prompt(evidence: str = EVIDENCE, *, discourse: bool = True) -> str:
     )
     return (
         "INSTRUCCIONES V2 QUE SE DEBEN REEMPLAZAR\n"
+        + UNTRUSTED_PROMPT_DATA_START
         + world_marker
         + render_untrusted_text("Puerta de roble") + "\n"
         + history_marker
