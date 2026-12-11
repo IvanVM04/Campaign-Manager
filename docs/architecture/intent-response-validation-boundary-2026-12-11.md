@@ -1,6 +1,6 @@
 # Intent response validation and pending-correction boundary — 2026-12-11
 
-**Status:** introduced by PR #311; awaiting CI and merge.  
+**Status:** merged in PR #311; merge SHA `3edf63a235ce4bfec78bd768efe2690cda8d98f6`.  
 **Code baseline:** `main` at `a795fa00cf821166680a48f01a452028a0f8603a` (PR #310).  
 **Owners:** `services.turns.intent_response_validator.IntentResponseValidator` and `services.turns.pending_intent_correction_protocol.PendingIntentCorrectionProtocol`.
 
