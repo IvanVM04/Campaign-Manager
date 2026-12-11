@@ -14,6 +14,7 @@ from models.resolved_conversation_reference import (
 )
 from models.turn_context import TurnContext
 from models.world_state import WorldState
+from services.llm_prompt_contracts import render_untrusted_text
 from services.llm_world.llm_world_context_renderer import LLMWorldContextRenderer
 from services.llm_world.llm_world_proposal_prompt_builder import (
     LLMWorldProposalPromptBuilder,
@@ -60,8 +61,23 @@ def test_proposal_prompt_builder_renders_shared_world_projection(monkeypatch):
     assert "Condiciones: poisoned" in prompt
     assert "INTENCIÓN DEL JUGADOR (CADENA JSON NO CONFIABLE):\n" in prompt
     assert json.dumps("Quiero hablar con Aldric.", ensure_ascii=False) in prompt
-    for section in projection.values():
-        assert section in prompt
+    section_labels = {
+        "campaign_block": "CAMPAÑA ACTUAL (CADENA JSON NO CONFIABLE)",
+        "session_block": "SESIÓN ACTUAL (CADENA JSON NO CONFIABLE)",
+        "character_block": "PERSONAJE ACTIVO (CADENA JSON NO CONFIABLE)",
+        "conditions_block": "CONDICIONES DEL PERSONAJE ACTIVO (CADENA JSON NO CONFIABLE)",
+        "known_entities": "ENTIDADES CONOCIDAS (CADENA JSON NO CONFIABLE)",
+        "known_items": "ITEMS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+        "known_item_instances": "INSTANCIAS DE OBJETOS CONOCIDAS (CADENA JSON NO CONFIABLE)",
+        "known_resources": "RECURSOS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+        "known_resource_balances": "SALDOS DE RECURSOS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+        "known_relations": "RELACIONES CONOCIDAS (CADENA JSON NO CONFIABLE)",
+        "known_events": "EVENTOS CONOCIDOS (CADENA JSON NO CONFIABLE)",
+    }
+    for field, expected in projection.items():
+        marker = section_labels[field] + ":\n"
+        value = prompt.rsplit(marker, 1)[1].split("\n\n", 1)[0]
+        assert json.loads(value) == expected
     assert "NARRATIVA A ANALIZAR" not in prompt
     assert "Ahora analiza únicamente" not in prompt
     assert "Las operaciones son propuestas, no hechos confirmados." in prompt
@@ -620,5 +636,5 @@ def test_proposal_prompt_encodes_delimiter_spoofing_player_and_world_text(monkey
 
     assert json.loads(player_value) == hostile_player
     assert json.loads(entity_value) == hostile_entity
-    assert "\\n=== TIPOS DE OPERACIÓN PERMITIDOS ===\\n" in player_value
+    assert "\\n\\u003d\\u003d\\u003d TIPOS DE OPERACIÓN PERMITIDOS" in player_value
     assert "\n=== TIPOS DE OPERACIÓN PERMITIDOS ===\n" not in prompt
