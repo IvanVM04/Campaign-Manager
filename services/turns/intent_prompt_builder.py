@@ -1390,28 +1390,50 @@ El esquema JSON es el contrato estructural."""
             return prompt, sizes
 
         prompt, sizes = compose()
-        # Drop optional context in a predictable order. Player evidence and
-        # pending correction evidence are never truncated.
+
+        def compact_section(section_name: str) -> None:
+            nonlocal world_context, history, discourse
+            original = {
+                "world_context": world_context,
+                "history": history,
+                "discourse": discourse,
+            }[section_name]
+            if not original:
+                return
+
+            # Dynamic values are measured after reversible JSON encoding.
+            # Search for the largest source excerpt that keeps the final
+            # serialized prompt within its UTF-8 byte budget.
+            low = 0
+            high = len(original.encode("utf-8"))
+            best = ""
+            while low <= high:
+                target_bytes = (low + high) // 2
+                candidate = self._compact_text(original, target_bytes)
+                if section_name == "world_context":
+                    world_context = candidate
+                elif section_name == "history":
+                    history = candidate
+                else:
+                    discourse = candidate
+                candidate_prompt, _ = compose()
+                if len(candidate_prompt.encode("utf-8")) <= self.max_prompt_bytes:
+                    best = candidate
+                    low = target_bytes + 1
+                else:
+                    high = target_bytes - 1
+
+            if section_name == "world_context":
+                world_context = best
+            elif section_name == "history":
+                history = best
+            else:
+                discourse = best
+
         for section_name in ("world_context", "history", "discourse"):
             if len(prompt.encode("utf-8")) <= self.max_prompt_bytes:
                 break
-            if section_name == "world_context":
-                current = world_context
-            elif section_name == "history":
-                current = history
-            else:
-                current = discourse
-            excess = len(prompt.encode("utf-8")) - self.max_prompt_bytes
-            reduced = self._compact_text(
-                current,
-                max(0, len(current.encode("utf-8")) - excess - 64),
-            )
-            if section_name == "world_context":
-                world_context = reduced
-            elif section_name == "history":
-                history = reduced
-            else:
-                discourse = reduced
+            compact_section(section_name)
             prompt, sizes = compose()
 
         prompt_bytes = len(prompt.encode("utf-8"))
