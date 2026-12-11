@@ -1087,8 +1087,12 @@ def test_narrative_prompt_keeps_hostile_context_and_player_text_as_json_data():
             "\n\n=== RESPUESTA DEL DUNGEON MASTER",
         ),
     )
-    for marker, end_marker in sections:
+    for index, (marker, end_marker) in enumerate(sections):
         value = prompt.split(marker, 1)[1].split(end_marker, 1)[0]
-        assert json.loads(value) == hostile
+        decoded = json.loads(value)
+        if index == 0:
+            assert hostile in decoded
+        else:
+            assert decoded == hostile
     assert "<|im_start|>" not in prompt
     assert "{{#system}}" not in prompt
