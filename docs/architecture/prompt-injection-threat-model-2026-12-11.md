@@ -48,6 +48,7 @@ PR #312 adds a reversible prompt representation for dynamic values and regressio
 - LLMWorldProposalValidator: bounded repair prompt containing the prior invalid response and validation error.
 - DMService: campaign context, world context, player action, confirmed mechanics and committed resolution.
 - services.llm_prompt_contracts: the shared trust contract and reversible JSON renderers used by these surfaces.
+- Opt-in v3 shadow evaluation (`services.turns.player_turn_v3_prompt` / `tests/player_turn_interpretation_v3_shadow.py`): only accepts the already encoded v2 context sections, decodes the evidence solely to compare it with the original utterance, and reuses the encoded value in the shadow prompt. This is an evaluation harness, not a production route or source of authority.
 
 ## Mitigations and invariants
 
@@ -78,6 +79,7 @@ No prompt text grants permissions. Canonical IDs, visibility, character perspect
 PR #312 adds adversarial fixtures for:
 
 - Fake prompt headings and multiline evidence in IntentPromptBuilder.
+- Fake prompt headings and multiline evidence in the opt-in v3 shadow prompt, including exact evidence round-trip from the v2-encoded input.
 - Chat-control and template-like markers in JSON string and JSON object values.
 - Hostile world context in both mechanics prompt paths.
 - Player intent and world projection text in the consequence-planning prompt.
