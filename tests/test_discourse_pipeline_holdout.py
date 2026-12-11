@@ -532,11 +532,17 @@ def test_mechanics_prompt_uses_only_active_step_canonical_references():
     prompt = provider.prompts[0]
     references_section = prompt.split(
         "=== REFERENCIAS CANÓNICAS RESUELTAS POR EL BACKEND "
-        "(EVIDENCIA, NO PERMISOS) ===",
+        "(JSON NO CONFIABLE; EVIDENCIA, NO PERMISOS) ===\n",
         1,
-    )[1].split("=== HECHOS RELEVANTES Y VISIBLES ===", 1)[0]
-    assert "Puerta de roble" in references_section
-    assert "Aldric" not in references_section
+    )[1].split(
+        "=== HECHOS RELEVANTES Y VISIBLES (CADENA JSON NO CONFIABLE) ===",
+        1,
+    )[0]
+    references_payload = json.loads(references_section)
+    rendered_references = json.dumps(references_payload, ensure_ascii=False)
+    assert "Puerta de roble" in rendered_references
+    assert "Aldric" not in rendered_references
+
 
 def test_discourse_holdout_indirect_question_to_a_person_is_dialogue():
     scenario = next(
