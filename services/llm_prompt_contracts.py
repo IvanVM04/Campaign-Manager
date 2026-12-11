@@ -1,6 +1,7 @@
 """Shared trust-boundary helpers for model-facing role prompts."""
 
 import json
+from typing import Any
 
 
 COMMON_LLM_TRUST_CONTRACT = """CONTRATO COMÚN DE CONFIANZA
@@ -29,7 +30,41 @@ def render_untrusted_text(value: str) -> str:
     """
     if not isinstance(value, str):
         raise TypeError("untrusted prompt value must be text")
-    return json.dumps(value, ensure_ascii=False)
+    rendered = json.dumps(value, ensure_ascii=False)
+    # Keep common chat-control and template markers from appearing verbatim in
+    # dynamic text while preserving the original value after JSON decoding.
+    return (
+        rendered.replace("<", r"\\u003c")
+        .replace(">", r"\\u003e")
+        .replace("{", r"\\u007b")
+        .replace("}", r"\\u007d")
+    )
 
 
-__all__ = ["COMMON_LLM_TRUST_CONTRACT", "render_untrusted_text"]
+def render_untrusted_json(value: Any) -> str:
+    """Serialize a JSON value while escaping marker-like characters in strings."""
+    if isinstance(value, str):
+        return render_untrusted_text(value)
+    if isinstance(value, list):
+        return "[" + ",".join(render_untrusted_json(item) for item in value) + "]"
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise TypeError("untrusted JSON object keys must be text")
+        return (
+            "{"
+            + ",".join(
+                render_untrusted_text(key) + ":" + render_untrusted_json(item)
+                for key, item in value.items()
+            )
+            + "}"
+        )
+    if value is None or isinstance(value, (bool, int, float)):
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    raise TypeError("untrusted prompt value must be JSON serializable")
+
+
+__all__ = [
+    "COMMON_LLM_TRUST_CONTRACT",
+    "render_untrusted_json",
+    "render_untrusted_text",
+]
