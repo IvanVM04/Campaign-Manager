@@ -2,8 +2,8 @@
 
 **Prioridad:** máxima prioridad técnica del proyecto hasta completar la aceptación v3 y la primera integración real con SillyTavern.  
 **Fuente de verdad:** este documento.  
-**Estado:** activo; PRs #293–#300 fusionadas; PRs #301–#304 son drafts supersedidos y #305 es la candidata consolidada para runtime durable + continuaciones; gates live y parte de Gate B siguen pendientes.  
-**Baseline inspeccionada:** main, commit 9b62d8f2e3a991d06a29b31930357588a00a6571 (PR #300 integrada).
+**Estado actualizado — 2026-12-11:** `main` en `29fabd462adc3e5d3a93719295d3f46308816c88` (PR #309). PR #305 está integrada; #306 fue una actualización de dependencias, #307 integró mejoras de NLU, #308 la auditoría técnica y #309 su corrección. V3 sigue default-off y V2 mantiene la autoridad de producción. Los gates live de Ollama/SillyTavern y parte de Gate B siguen pendientes.  
+**Baseline histórica del diseño:** main, commit 9b62d8f2e3a991d06a29b31930357588a00a6571 (PR #300 integrada).
 
 > Este roadmap reemplaza como prioridad activa de NLU cualquier secuencia anterior que terminase en PR #288/#289. Las PR #285–#288 entregaron building blocks importantes; no activaron v3 en producción. Las auditorías y reportes fechados conservan su valor histórico y no deben reescribirse para aparentar que el trabajo futuro ya estaba implementado.
 
@@ -164,16 +164,20 @@ Una PR no se considera completada porque su código esté escrito, porque CI pas
 | #302 | P0 | [!] SUPERSEDED BY #303 (DRAFT STILL OPEN) | Consolida la integración automática: DurableTurnExecutionService, lease/CAS, proyección virtual de operaciones de mundo, recuperación staged, plan agregado y prueba service-level. No integra las continuaciones siguientes ni completa Gate B | #299–#301 |
 | #303 | P0 | [!] SUPERSEDED BY #304 (DRAFT STILL OPEN) | Consolida el runtime durable y añade cobertura de sus invariantes; quedó sustituida por la siguiente candidata de aclaración | #302 |
 | #304 | P0 | [!] SUPERSEDED BY #305 (DRAFT STILL OPEN) | Añade continuación durable de aclaración de objetivo en el mismo nodo/checkpoint. Su trabajo está incluido en la candidata posterior | #302–#303 |
-| #305 | P0 | [~] CURRENT DRAFT CANDIDATE; CI REVALIDATION PENDING | Consolida #301–#304 e incorpora continuación de tirada manual en el mismo nodo, identidad de evento/ejecución y replay idempotente. V3 sigue default-off. No completa Gate B ni autoriza cutover: proyección de operaciones de personaje, lease expiry/replacement, crash/rollback/negativos, replay histórico y gates live siguen pendientes | #299–#304 |
-### Track C — Robustez y calidad después del cutover inicial
+| #305 | P0 | [x] MERGED + CI VERIFIED | Runtime durable V3 consolidado; incluye ejecución por grafo, progreso staged y continuación same-node de aclaraciones/tiradas manuales. Merge: 2026-12-10, SHA `31a5df351381b0f577fb523638568f6a97318996`. V3 sigue default-off; no completa Gate B ni autoriza cutover: proyección de operaciones de personaje, lease expiry/replacement, crash/rollback/negativos, replay histórico y gates live siguen pendientes | #299–#304 |
+### Track C — Robustez y calidad del pipeline y del runtime (V2 sigue en producción; V3 default-off)
+
+**Reconciliación de numeración — 2026-12-11:** las filas antiguas #306–#310 eran una reserva de roadmap, no issues ya creadas. Los números reales se consumieron por una actualización Dependabot (#306), mejoras de NLU (#307), auditoría (#308) y correctiva (#309). La tabla refleja ahora las entregas efectivamente fusionadas y el siguiente trabajo real.
 
 | PR | Prioridad | Estado | Objetivo y entregables | Dependencias |
 |---|---|---|---|---|
-| #306 | P1 | [ ] PLANNED | Consolidar reglas de normalización: catálogo, precedencia, conflictos, diagnósticos, límites y corpus positivo/negativo | #296–#305 |
-| #307 | P1 | [ ] PLANNED | Mejorar callback/antecedent retrieval, resolución de elipsis y continuidad multi-turn con medición Recall@k/MRR | #293–#306 |
-| #308 | P1 | [ ] PLANNED | Mejorar recuperación de contexto y ranking híbrido solo a partir de fallos medidos de recall/precision | #293, #307 |
-| #309 | P1 | [ ] PLANNED | Evaluar hechos estructurados de NPC con identidad, procedencia, temporalidad, contradicciones y ciclo de vida | #298–#308 |
-| #310 | P2 | [ ] PLANNED | Evaluación multilingüe y robustez de paráfrasis; separar idioma de interfaz, campaña y mensajes de jugador | #294–#309 |
+| #306 | — | [x] MERGED; OUTSIDE NLU TRACK | Actualización automatizada de dependencias Python de desarrollo. Merge: 2026-12-10, SHA `5fac5e032775ad0e6673b616ac3da24b9323cb60`. No entrega el trabajo de normalización que el borrador anterior reservaba para #306 | Dependabot |
+| #307 | P0 | [x] MERGED; DETERMINISTIC CI VERIFIED | Mejoras de interpretación V2: prompt con pasos explícitos, ejemplos por categoría, `IntentConfidence` declarativa, reparación estructural JSON y utilidad `IntentFeedbackCollector`. Merge: 2026-12-10, SHA `2a31ec48a1fecc16450dc5ff97dc3b2240a990a4`. La confianza emitida por el modelo es no calibrada y nunca autoriza mecánicas, identidad ni escrituras; el collector no está conectado al flujo de producción y no debe activarse sin revisión de privacidad/retención | #305 |
+| #308 | — | [x] MERGED | Auditoría técnica global de código/documentación; merge 2026-12-11, SHA `766b98a11f5215276855f0aff15c4d78e68e56da` | #307 |
+| #309 | — | [x] MERGED + CI VERIFIED | Corrección de la auditoría: restaurados 15 casos negativos/regresión de continuación V3 y reconciliados los hallazgos con el main real. CI: 2.760 passed, 26 deselected, 85,04 % cobertura; Ruff, Pyright, JS, PowerShell y CodeQL correctos. Merge: 2026-12-11, SHA `29fabd462adc3e5d3a93719295d3f46308816c88` | #308 |
+| #310 | P0 | [~] IMPLEMENTED — PR OPEN | Extraer la construcción del prompt v2 a `IntentPromptBuilder`: plantillas, contexto/discurso acotados, few-shot y presupuesto UTF-8. Mantener el texto, el orden de secciones, el presupuesto, la llamada única al proveedor y todas las fachadas públicas actuales. No incluye todavía extraer el validador de respuesta ni el flujo de correcciones | #307–#309 |
+| #311 | P0 | [ ] PLANNED | Separar validación de la respuesta estructurada y protocolo de correcciones pendientes, preservando schemas, evidencia literal, decoders históricos y replay durable | #310 |
+| #312 | P1 | [ ] PLANNED | Formalizar threat model de prompt injection y pruebas adversariales no destructivas para delimitación de datos no confiables, parsing estricto y autoridad backend | #308–#311 |
 
 ## 6. Gates transversales no negociables
 
