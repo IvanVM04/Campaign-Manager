@@ -1062,7 +1062,7 @@ def test_narrative_prompt_keeps_hostile_context_and_player_text_as_json_data():
             "=== ACCIÓN DEL JUGADOR (CADENA JSON; EVIDENCIA LITERAL) ===\n",
             (
                 "\n\n=== RESULTADO MECÁNICO"
-                if "=== RESULTADO MECÁNICO CONFIRMADO POR EL MOTOR (CADENA JSON) ===" in prompt
+                if "=== RESULTADO MECÁNICO CONFIRMADO POR EL MOTOR (CADENA JSON) ===\\n" in prompt
                 else "\n\n=== RESPUESTA DEL DUNGEON MASTER"
             ),
         ),
