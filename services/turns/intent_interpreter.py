@@ -15,6 +15,11 @@ from .intent_normalization_pipeline import (
     IntentNormalizationDiagnostics,
     IntentNormalizationPipeline,
 )
+from .intent_prompt_builder import IntentPromptBuilder, IntentPromptBuildError
+from .intent_response_schema import (
+    INTENT_ANALYSIS_RESPONSE_SCHEMA,
+    INTENT_CORRECTION_RESPONSE_SCHEMA,
+)
 from .intent_response_validator import (
     IntentResponseValidationError,
     IntentResponseValidator,
@@ -22,11 +27,6 @@ from .intent_response_validator import (
 from .pending_intent_correction_protocol import (
     PendingIntentCorrectionProtocol,
     PendingIntentCorrectionProtocolError,
-)
-from .intent_prompt_builder import IntentPromptBuilder, IntentPromptBuildError
-from .intent_response_schema import (
-    INTENT_ANALYSIS_RESPONSE_SCHEMA,
-    INTENT_CORRECTION_RESPONSE_SCHEMA,
 )
 
 logger = logging.getLogger(__name__)
@@ -163,128 +163,128 @@ class IntentInterpreter:
         self,
         diagnostics: IntentNormalizationDiagnostics,
     ) -> None:
-            if diagnostics.canonicalized_step_indices:
-                logger.warning(
-                    "llm.intent.step_indices_canonicalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "step_count": len(diagnostics.canonicalized_step_indices),
-                        "reported_indices": list(diagnostics.canonicalized_step_indices),
-                        "normalized_indices": list(range(len(diagnostics.canonicalized_step_indices))),
-                        "normalization": "steps_array_position",
-                    },
-                )
-            if diagnostics.intent_surface_rules:
-                logger.info(
-                    "llm.intent.surface_normalization_applied",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "rule_ids": list(diagnostics.intent_surface_rules),
-                    },
-                )
-            surface_sanitization = diagnostics.surface_sanitization
-            if (
-                surface_sanitization.dropped_ungrounded_target_mentions
-                or surface_sanitization.dropped_ungrounded_action_arguments
-                or surface_sanitization.dropped_ungrounded_relation_claims
-                or surface_sanitization.dropped_ungrounded_action_predicates
-                or surface_sanitization.widened_relation_evidence_spans
-            ):
-                logger.warning(
-                    "llm.intent.ungrounded_surface_fields_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "dropped_target_mentions": (
-                            surface_sanitization.dropped_ungrounded_target_mentions
-                        ),
-                        "dropped_action_arguments": (
-                            surface_sanitization.dropped_ungrounded_action_arguments
-                        ),
-                        "dropped_relation_claims": (
-                            surface_sanitization.dropped_ungrounded_relation_claims
-                        ),
-                        "dropped_action_predicates": (
-                            surface_sanitization.dropped_ungrounded_action_predicates
-                        ),
-                        "widened_relation_evidence_spans": (
-                            surface_sanitization.widened_relation_evidence_spans
-                        ),
-                    },
-                )
-            if diagnostics.cleared_attribution_indices:
-                logger.warning(
-                    "llm.intent.ungrounded_attributions_cleared",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "step_indices": list(diagnostics.cleared_attribution_indices),
-                        "normalization": "attributed_to_null",
-                    },
-                )
-            if diagnostics.non_action_category is not None:
-                logger.warning(
-                    "llm.intent.non_action_active_step_cleared",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "category": diagnostics.non_action_category,
-                        "discarded_active_step_index": diagnostics.discarded_active_step_index,
-                        "normalization": "active_step_index_null",
-                    },
-                )
-            if diagnostics.explicit_npc_speech_normalized:
-                logger.warning(
-                    "llm.intent.explicit_npc_speech_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "normalization": "report_to_dialogue",
-                        "surface_signal_count": diagnostics.npc_speech_signal_count,
-                    },
-                )
-            if diagnostics.compound_dialogue_action_normalized:
-                logger.info(
-                    "llm.intent.compound_dialogue_action_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "normalization": "dialogue_then_active_player_action",
-                    },
-                )
-            if diagnostics.unverified_named_speaker_dialogue_normalized:
-                logger.info(
-                    "llm.intent.unverified_named_speaker_dialogue_normalized",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "normalization": "literal_named_quoted_speaker",
-                    },
-                )
-            if diagnostics.dropped_action_shadow_relation_claims:
-                logger.warning(
-                    "llm.intent.action_shadow_relation_claims_dropped",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "dropped_count": diagnostics.dropped_action_shadow_relation_claims,
-                        "normalization": "action_is_not_a_world_relation",
-                    },
-                )
-            if diagnostics.semantic_action_rules or diagnostics.semantic_relation_rules:
-                logger.info(
-                    "llm.intent.semantic_surface_rules_applied",
-                    extra={
-                        "provider_role": "intent",
-                        "provider_model": getattr(self.provider, "model", None),
-                        "action_rule_ids": list(diagnostics.semantic_action_rules),
-                        "relation_rule_ids": list(diagnostics.semantic_relation_rules),
-                        "action_rule_count": len(diagnostics.semantic_action_rules),
-                        "relation_rule_count": len(diagnostics.semantic_relation_rules),
-                    },
-                )
+        if diagnostics.canonicalized_step_indices:
+            logger.warning(
+                "llm.intent.step_indices_canonicalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "step_count": len(diagnostics.canonicalized_step_indices),
+                    "reported_indices": list(diagnostics.canonicalized_step_indices),
+                    "normalized_indices": list(range(len(diagnostics.canonicalized_step_indices))),
+                    "normalization": "steps_array_position",
+                },
+            )
+        if diagnostics.intent_surface_rules:
+            logger.info(
+                "llm.intent.surface_normalization_applied",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "rule_ids": list(diagnostics.intent_surface_rules),
+                },
+            )
+        surface_sanitization = diagnostics.surface_sanitization
+        if (
+            surface_sanitization.dropped_ungrounded_target_mentions
+            or surface_sanitization.dropped_ungrounded_action_arguments
+            or surface_sanitization.dropped_ungrounded_relation_claims
+            or surface_sanitization.dropped_ungrounded_action_predicates
+            or surface_sanitization.widened_relation_evidence_spans
+        ):
+            logger.warning(
+                "llm.intent.ungrounded_surface_fields_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "dropped_target_mentions": (
+                        surface_sanitization.dropped_ungrounded_target_mentions
+                    ),
+                    "dropped_action_arguments": (
+                        surface_sanitization.dropped_ungrounded_action_arguments
+                    ),
+                    "dropped_relation_claims": (
+                        surface_sanitization.dropped_ungrounded_relation_claims
+                    ),
+                    "dropped_action_predicates": (
+                        surface_sanitization.dropped_ungrounded_action_predicates
+                    ),
+                    "widened_relation_evidence_spans": (
+                        surface_sanitization.widened_relation_evidence_spans
+                    ),
+                },
+            )
+        if diagnostics.cleared_attribution_indices:
+            logger.warning(
+                "llm.intent.ungrounded_attributions_cleared",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "step_indices": list(diagnostics.cleared_attribution_indices),
+                    "normalization": "attributed_to_null",
+                },
+            )
+        if diagnostics.non_action_category is not None:
+            logger.warning(
+                "llm.intent.non_action_active_step_cleared",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "category": diagnostics.non_action_category,
+                    "discarded_active_step_index": diagnostics.discarded_active_step_index,
+                    "normalization": "active_step_index_null",
+                },
+            )
+        if diagnostics.explicit_npc_speech_normalized:
+            logger.warning(
+                "llm.intent.explicit_npc_speech_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "normalization": "report_to_dialogue",
+                    "surface_signal_count": diagnostics.npc_speech_signal_count,
+                },
+            )
+        if diagnostics.compound_dialogue_action_normalized:
+            logger.info(
+                "llm.intent.compound_dialogue_action_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "normalization": "dialogue_then_active_player_action",
+                },
+            )
+        if diagnostics.unverified_named_speaker_dialogue_normalized:
+            logger.info(
+                "llm.intent.unverified_named_speaker_dialogue_normalized",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "normalization": "literal_named_quoted_speaker",
+                },
+            )
+        if diagnostics.dropped_action_shadow_relation_claims:
+            logger.warning(
+                "llm.intent.action_shadow_relation_claims_dropped",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "dropped_count": diagnostics.dropped_action_shadow_relation_claims,
+                    "normalization": "action_is_not_a_world_relation",
+                },
+            )
+        if diagnostics.semantic_action_rules or diagnostics.semantic_relation_rules:
+            logger.info(
+                "llm.intent.semantic_surface_rules_applied",
+                extra={
+                    "provider_role": "intent",
+                    "provider_model": getattr(self.provider, "model", None),
+                    "action_rule_ids": list(diagnostics.semantic_action_rules),
+                    "relation_rule_ids": list(diagnostics.semantic_relation_rules),
+                    "action_rule_count": len(diagnostics.semantic_action_rules),
+                    "relation_rule_count": len(diagnostics.semantic_relation_rules),
+                },
+            )
 
     def interpret(
         self,
