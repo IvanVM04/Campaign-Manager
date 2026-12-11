@@ -26,3 +26,7 @@ data/backups/
 
 # Consolidated local quality-run artifacts
 /artifacts/quality-runs/
+
+# Generated coverage database
+.coverage
+.coverage.*
