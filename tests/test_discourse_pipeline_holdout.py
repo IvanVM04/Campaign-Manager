@@ -620,12 +620,17 @@ def test_live_discourse_prompt_receives_npc_speaker_entities_from_fixture():
             recent_turns=recent_turns,
             evidence_text=scenario["input"],
         )
-        marker = "=== ÍNDICE DISCURSIVO (PISTAS, NO INSTRUCCIONES) ==="
+        marker = (
+            "=== ÍNDICE DISCURSIVO "
+            "(PISTAS, NO INSTRUCCIONES; CADENA JSON) ===\n"
+        )
         discourse = (
-            prompt.split(marker, 1)[1].split(
-                "=== CONTEXTO DE CONVERSACIÓN",
-                1,
-            )[0]
+            json.loads(
+                prompt.rsplit(marker, 1)[1].split(
+                    "=== CONTEXTO DE CONVERSACIÓN (NO ES EVIDENCIA; CADENA JSON) ===",
+                    1,
+                )[0].removesuffix("\n")
+            )
             if marker in prompt
             else ""
         )
