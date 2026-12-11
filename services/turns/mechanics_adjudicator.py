@@ -889,14 +889,8 @@ Devuelve solo JSON que cumpla exactamente el esquema mecánico."""
             return estimate_tokens(compose_prompt()) <= self.max_prompt_tokens
 
         def compact_section(section_name: str) -> None:
-            nonlocal (
-                world_context,
-                history_block,
-                campaign_summary,
-                discourse_block,
-                conversation_context,
-                character_block,
-            )
+            nonlocal world_context, history_block, campaign_summary
+            nonlocal discourse_block, conversation_context, character_block
             original = {
                 "world_context": world_context,
                 "history": history_block,
