@@ -22,8 +22,16 @@ def test_native_turn_commits_before_narration_and_completes_durably():
     assert result.already_processed is False
     assert len(proposal_calls) == 1
     assert len(narrative_calls) == 1
-    assert "RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS" in narrative_calls[0]
-    assert '"operations": []' in narrative_calls[0]
+    resolution_marker = (
+        "=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS "
+        "(FUENTE DE VERDAD; CADENA JSON) ===\\n"
+    )
+    committed_resolution = narrative_calls[0].split(
+        resolution_marker,
+        1,
+    )[1].split("\\n\\n=== RESPUESTA DEL DUNGEON MASTER", 1)[0]
+    decoded_resolution = json.loads(committed_resolution)
+    assert '"operations": []' in decoded_resolution
 
     record = TurnResolutionRepository().get_by_idempotency_key(
         "native",
