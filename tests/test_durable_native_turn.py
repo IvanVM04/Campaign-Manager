@@ -24,7 +24,7 @@ def test_native_turn_commits_before_narration_and_completes_durably():
     assert len(narrative_calls) == 1
     resolution_marker = (
         "=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS "
-        "(FUENTE DE VERDAD; CADENA JSON) ===\\n"
+        "(FUENTE DE VERDAD; CADENA JSON) ===\n"
     )
     committed_resolution = narrative_calls[0].split(
         resolution_marker,
