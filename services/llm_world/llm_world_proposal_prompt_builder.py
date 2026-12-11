@@ -541,7 +541,12 @@ class LLMWorldProposalPromptBuilder:
                     priority_terms=normalized_priority_terms,
                 )
                 if compacted != original:
-                    prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(prompt, section, original, compacted)
+                    prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(
+                        prompt,
+                        section,
+                        original,
+                        compacted,
+                    )
                     estimated = estimate_tokens(prompt)
 
             if estimated > max_prompt_tokens:
@@ -579,7 +584,12 @@ class LLMWorldProposalPromptBuilder:
                         priority_terms=normalized_priority_terms,
                     )
                     if compacted != original:
-                        prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(prompt, original, compacted)
+                        prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(
+                            prompt,
+                            section,
+                            original,
+                            compacted,
+                        )
                         estimated = estimate_tokens(prompt)
 
         if (
@@ -623,7 +633,12 @@ class LLMWorldProposalPromptBuilder:
                     priority_terms=normalized_priority_terms,
                 )
                 if compacted != original:
-                    prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(prompt, original, compacted)
+                    prompt = LLMWorldProposalPromptBuilder._replace_untrusted_text(
+                        prompt,
+                        section,
+                        original,
+                        compacted,
+                    )
                     estimated = estimate_tokens(prompt)
 
         if (
