@@ -75,7 +75,7 @@ def test_proposal_prompt_builder_renders_shared_world_projection(monkeypatch):
     }
     for field, expected in projection.items():
         marker = section_labels[field] + ":\n"
-        value = prompt.rsplit(marker, 1)[1].split("\n\n", 1)[0]
+        value = prompt.split(marker, 1)[1].split("\n\n", 1)[0]
         assert json.loads(value) == expected
     assert "NARRATIVA A ANALIZAR" not in prompt
     assert "Ahora analiza únicamente" not in prompt
