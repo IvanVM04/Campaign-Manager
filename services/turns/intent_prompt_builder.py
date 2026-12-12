@@ -1341,7 +1341,6 @@ El esquema JSON es el contrato estructural."""
             examples = self.FEW_SHOT_EXAMPLES.get(category, self.FEW_SHOT_EXAMPLES.get("default", []))
             if examples:
                 # Minimal: just category hint
-                ex = examples[0]
                 few_shot_section = f"[ejemplo {category}]\n\n"
 
             conversation_context = (
