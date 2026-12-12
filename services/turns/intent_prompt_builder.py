@@ -1342,7 +1342,7 @@ El esquema JSON es el contrato estructural."""
             if examples:
                 # Minimal: just category hint
                 ex = examples[0]
-                few_shot_section = f"[ejemplo {category}: {ex['input'][:60]}...]\n\n"
+                few_shot_section = f"[ejemplo {category}]\n\n"
 
             conversation_context = (
                 conversation
