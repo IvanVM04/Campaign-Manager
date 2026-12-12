@@ -1327,9 +1327,7 @@ El esquema JSON es el contrato estructural."""
                 )
                 + "\n"
             )
-            conversation = (
-                "(ver evidencia)"
-            )
+            conversation = player_input[-1600:]
             evidence = correction_evidence_text or ""
 
         def compose() -> tuple[str, dict[str, int]]:
