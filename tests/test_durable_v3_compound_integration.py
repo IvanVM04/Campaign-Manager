@@ -90,5 +90,13 @@ def test_v3_compound_graph_uses_native_durable_commit_boundary(
     adjudication = json.loads(record.adjudication_json)
     assert adjudication["v3_action_outcomes"][0]["outcome"] == "success"
     assert len(narrative_calls) == 1
-    assert '"action_outcomes"' in narrative_calls[0]
-    assert '"outcome": "success"' in narrative_calls[0]
+    resolution_marker = (
+        "=== RESOLUCIÓN Y CONSECUENCIAS YA COMPROMETIDAS "
+        "(FUENTE DE VERDAD; CADENA JSON) ===\\n"
+    )
+    encoded_resolution = narrative_calls[0].split(
+        resolution_marker,
+        1,
+    )[1].split("\\n\\n=== RESPUESTA DEL DUNGEON MASTER", 1)[0]
+    committed_resolution = json.loads(json.loads(encoded_resolution))
+    assert committed_resolution["action_outcomes"][0]["outcome"] == "success"
