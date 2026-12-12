@@ -1314,7 +1314,7 @@ El esquema JSON es el contrato estructural."""
         )
         pending_block = ""
         conversation = (
-            player_input
+            "(ver evidencia)"
             if player_input == evidence_text
             else player_input[-1600:]
         )
@@ -1327,21 +1327,17 @@ El esquema JSON es el contrato estructural."""
                 )
                 + "\n"
             )
-            conversation = player_input[-1600:]
+            conversation = (
+                "(ver evidencia)"
+            )
             evidence = correction_evidence_text or ""
 
         def compose() -> tuple[str, dict[str, int]]:
-            # Select few-shot examples based on pending analysis or evidence heuristics
+            # The response schema and semantic instructions already define
+            # the contract; a category-only hint is not a useful example.
+            # Keeping this optional section empty protects the UTF-8 budget
+            # for exact, reversible world context and player evidence.
             few_shot_section = ""
-            if pending_analysis is not None:
-                category = getattr(pending_analysis, 'category', 'default')
-            else:
-                category = self._guess_category_from_evidence(evidence_text)
-            
-            examples = self.FEW_SHOT_EXAMPLES.get(category, self.FEW_SHOT_EXAMPLES.get("default", []))
-            if examples:
-                # Minimal: just category hint
-                few_shot_section = f"[ejemplo {category}]\n\n"
 
             conversation_context = (
                 conversation
