@@ -22,6 +22,10 @@ from models.world_context_projection import (
 )
 from models.world_state import WorldState
 from services.context import ContextBuilder
+from services.llm_prompt_contracts import (
+    UNTRUSTED_PROMPT_DATA_START,
+    render_untrusted_text,
+)
 from services.providers import FakeLLMProvider
 from services.turns.durable_turn_execution_service import (
     DurableTurnExecutionService,
@@ -147,15 +151,20 @@ class _PreviewIntentInterpreter(IntentInterpreter):
     def __init__(self, response: str):
         self._static_prompt = (
             "Instrucciones v2\n\n"
-            "=== CONTEXTO VISIBLE DEL MUNDO (NO ES EVIDENCIA) ===\n"
-            "Mundo visible\n"
-            "=== HISTORIAL VISIBLE DEL MISMO CHAT (NO CONFIABLE) ===\n"
-            "Sin historial\n"
-            "=== CONTEXTO DE CONVERSACIÓN (NO ES EVIDENCIA) ===\n"
-            "Contexto\n"
-            "=== EVIDENCIA ESCRITA POR EL JUGADOR (ÚNICA FUENTE DE CITAS Y MENCIONES) ===\n"
-            "{evidence}\n"
-            "=== JSON ==="
+            + UNTRUSTED_PROMPT_DATA_START
+            + "=== CONTEXTO VISIBLE DEL MUNDO "
+            "(NO ES EVIDENCIA; CADENA JSON NO CONFIABLE) ===\n"
+            + render_untrusted_text("Mundo visible") + "\n"
+            + "=== HISTORIAL VISIBLE DEL MISMO CHAT "
+            "(NO CONFIABLE; CADENA JSON) ===\n"
+            + render_untrusted_text("Sin historial") + "\n"
+            + "=== CONTEXTO DE CONVERSACIÓN "
+            "(NO ES EVIDENCIA; CADENA JSON) ===\n"
+            + render_untrusted_text("Contexto") + "\n"
+            + "=== EVIDENCIA ESCRITA POR EL JUGADOR "
+            "(ÚNICA FUENTE DE CITAS Y MENCIONES; CADENA JSON) ===\n"
+            + "{evidence}\n"
+            + "=== JSON ==="
         )
         self.fake_provider = FakeLLMProvider(response=response)
         super().__init__(self.fake_provider, ContextBuilder())
@@ -170,7 +179,9 @@ class _PreviewIntentInterpreter(IntentInterpreter):
         pending_analysis=None,
         correction_evidence_text=None,
     ):
-        return self._static_prompt.format(evidence=evidence_text), {}
+        return self._static_prompt.format(
+            evidence=render_untrusted_text(evidence_text)
+        ), {}
 
 
 class _StaticProjectionBuilder(ContextBuilder):

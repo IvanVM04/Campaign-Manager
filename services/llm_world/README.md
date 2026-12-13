@@ -12,7 +12,7 @@ world application boundary.
 ## Modules
 
 - `llm_world_extractor.py` — coordinates the single structured `propose()` workflow and provider call.
-- `llm_world_proposal_prompt_builder.py` — builds the proposal prompt from typed world context, the shared intent analysis and trusted resolved references.
+- `llm_world_proposal_prompt_builder.py` — builds the proposal prompt from typed world context, the shared intent analysis and trusted resolved references. Dynamic player intent, history, world projection, resolved-reference text and mechanics summaries are encoded as reversible JSON data; structured intent JSON keeps its typed object/array shape while escaping string values and keys.
 - `llm_world_proposal_validator.py` — validates response size and performs at most one compact, separately budgeted repair.
 - `llm_world_response_parser.py` — decodes provider output and applies the model-proposable operation trust gate.
 - `operation_registry.py` — immutable typed catalogue of parser-supported operations, explicit per-operation model-field allowlists, internal trust classification and generated JSON schemas.
@@ -61,6 +61,10 @@ their values have always been interpreted as UTF-8 byte ceilings by the
 conservative estimator. They are not exact model-token counts. Prompt,
 response and repair remain independently bounded. Context selection fails
 closed rather than arbitrarily truncating mandatory campaign facts.
+
+## Prompt trust boundary — PR #312
+
+All dynamic model-facing values are untrusted, including player-authored text, history, world records and model output reused by the repair prompt. The proposal builder renders text as reversible JSON strings and preserves the shared intent DTO as escaped JSON structure. The one-shot repair prompt serializes both the validation error and invalid model completion as JSON string values, with encoded-size-aware truncation. This is structural defense in depth, not a semantic injection detector: the response parser, model-proposable operation registry and world application/domain validation remain authoritative. Evidence is not destructively sanitized. See [the prompt-injection threat model](../../docs/architecture/prompt-injection-threat-model-2026-12-11.md).
 
 ## Dependency and safety rules
 

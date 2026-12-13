@@ -137,8 +137,11 @@ def test_propose_separates_confirmed_mechanics_with_real_newlines():
 
     prompt = provider.calls[0]
     assert (
-        "\n\nRESULTADO MECÁNICO CONFIRMADO POR EL MOTOR\n"
-        "Resultado: éxito en la prueba de percepción."
+        "\n\nRESULTADO MECÁNICO CONFIRMADO POR EL MOTOR (CADENA JSON)\n"
+        + json.dumps(
+            "Resultado: éxito en la prueba de percepción.",
+            ensure_ascii=False,
+        )
     ) in prompt
     assert r"\n\nRESULTADO MECÁNICO CONFIRMADO POR EL MOTOR\n" not in prompt
 

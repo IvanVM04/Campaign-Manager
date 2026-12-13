@@ -7,10 +7,11 @@ This is the navigation entry point for maintainers, coding agents and product wo
 - [V3 acceptance and SillyTavern checklist — 2026-11-23](quality/v3-sillytavern-acceptance-checklist-2026-11-23.md) — frozen Ollama gate, separate durable-runtime/SillyTavern evidence, and conservative HOLD V2 rule.
 ## Current source of truth — 2026-11-21
 
-**Prioridad técnica máxima:** programa de comprensión semántica y robustez del turno; roadmap reconciliado hasta la PR #311. V3 continúa desactivado por defecto y V2 es la autoridad de producción.
+**Prioridad técnica máxima:** programa de comprensión semántica y robustez del turno; main reconciliado hasta PR #311 (`3edf63a235ce4bfec78bd768efe2690cda8d98f6`), con PR #312 de threat model/prompt injection en curso. V3 continúa desactivado por defecto y V2 es la autoridad de producción.
 - [Roadmap maestro de comprensión semántica — 2026-11-21](architecture/player-understanding-roadmap-2026-11-21.md) — fuente de verdad para PRs, dependencias, gates y estado de implementación.
 - [Contrato de IntentPromptBuilder — 2026-12-11](architecture/intent-prompt-builder-boundary-2026-12-11.md) — separación de construcción de prompts sin cambiar el contrato semántico ni las fronteras de evidencia.
 - [Contrato de validación de respuestas y correcciones — 2026-12-11](architecture/intent-response-validation-boundary-2026-12-11.md) — decodificación estricta, diagnósticos seguros y corrección tipada limitada al estado durable pendiente.
+- [Threat model de prompt injection — 2026-12-11](architecture/prompt-injection-threat-model-2026-12-11.md) — activos, dominios de confianza, superficies de prompt, mitigaciones reversibles, pruebas adversariales y riesgo residual.
 - [Arquitectura objetivo de comprensión — 2026-11-21](architecture/player-understanding-target-architecture-2026-11-21.md) — modelo semántico v3, responsabilidades, autoridad, evidencia y migración v2→v3.
 - [Roadmap de evaluación semántica — 2026-11-21](quality/semantic-understanding-evaluation-roadmap-2026-11-21.md) — corpus, gold, graph scorer, métricas y gates propuestos.
 - [V3 acceptance and controlled ablations — 2026-11-22](quality/v3-acceptance-and-ablations-2026-11-22.md) — gates predeclarados, repeticiones, precision/recall por dimensión, matriz one-factor-at-a-time y runner Ollama opt-in.
