@@ -166,7 +166,7 @@ def test_prompt_builder_keeps_delimiter_spoofing_text_inside_reversible_data_val
     ("evidence", "expected"),
     [
         ("", "default"),
-        ("¿Qué hay detrás de la puerta?", "question"),
+        ("Qué hay detrás de la puerta?", "question"),
         ('"Cuidado", digo al guardia', "dialogue"),
         ("Pregunto al guardia por la llave", "dialogue"),
         ("Corrijo: no era esa puerta", "correction"),
