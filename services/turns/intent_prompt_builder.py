@@ -1426,7 +1426,10 @@ El esquema JSON es el contrato estructural."""
             else:
                 discourse = best
 
-        for section_name in ("world_context", "history", "discourse"):
+        # Keep the canonical visible-world projection intact whenever possible.
+        # Discourse hints and older chat history are lower-priority context and
+        # must absorb prompt-budget pressure before current world facts.
+        for section_name in ("discourse", "history", "world_context"):
             if len(prompt.encode("utf-8")) <= self.max_prompt_bytes:
                 break
             compact_section(section_name)
