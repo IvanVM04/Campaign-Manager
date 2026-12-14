@@ -168,8 +168,62 @@ def test_decoder_rejects_span_offsets_that_do_not_match_current_player_text():
     with pytest.raises(TurnInterpretationV3ValidationError) as error:
         TurnInterpretationV3.from_payload(payload, source_text=source)
 
-    assert error.value.code == "invalid_payload"
-    assert error.value.field_path == "payload"
+    assert error.value.code == "invalid_evidence_span_value"
+    assert error.value.field_path == (
+        "utterance_acts/0/utterance_act/evidence_spans/0/evidence_span"
+    )
+
+
+def test_decoder_reports_non_array_collection_without_weakening_validation():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"] = "not-an-array"
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "invalid_array_type"
+    assert error.value.field_path == "events"
+    assert source not in str(error.value)
+
+
+def test_decoder_reports_record_shape_and_field_location_safely():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    del payload["utterance_acts"][0]["speaker_role"]
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "invalid_object_shape"
+    assert error.value.field_path == "utterance_acts/0/utterance_act"
+    assert source not in str(error.value)
+
+
+def test_decoder_reports_unsupported_enum_at_the_nested_field():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"][0]["polarity"] = "maybe"
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "unsupported_enum_value"
+    assert error.value.field_path == "events/0/event_frame/polarity"
+    assert source not in str(error.value)
+
+
+def test_decoder_reports_graph_invariant_failures_separately():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"][0]["source_act_id"] = "act_missing"
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "invalid_graph"
+    assert error.value.field_path == "graph"
+    assert source not in str(error.value)
 
 
 def test_decoder_rejects_history_only_mentions_and_unknown_schema_fields():
