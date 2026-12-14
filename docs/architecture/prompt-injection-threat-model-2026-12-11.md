@@ -1,7 +1,7 @@
 # Prompt-injection threat model — 2026-12-11
 
-**Status:** introduced by PR #312; awaiting CI and merge.  
-**Code baseline:** main at 3edf63a235ce4bfec78bd768efe2690cda8d98f6 (PR #311).  
+**Status:** introduced by merged PR #312; deterministic CI and CodeQL passed. Live model-level adversarial evaluation remains NOT RUN.  
+**Current code baseline:** `main` at `97a501fdebd75831b84ef0c37c223cb66ec0c2c5` (merge SHA of PR #312).  
 **Scope:** model-facing turn prompts and the structured proposal repair path.  
 **Implementation owner:** services.llm_prompt_contracts.
 
