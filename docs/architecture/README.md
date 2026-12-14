@@ -4,8 +4,9 @@ This index separates active technical contracts from dated architecture proposal
 
 ## Current architecture baseline
 
-- [Comprehensive technical audit — 2026-12-14](comprehensive-technical-audit-2026-12-14.md): current source-linked baseline at `97a501f`, verified V2/V3 boundaries, NLP evaluation, Ollama runner and CI evidence.
-- [Player understanding master roadmap — 2026-11-21](player-understanding-roadmap-2026-11-21.md): current NLU delivery ledger, reconciled through merged PR #312, with acceptance gates and mandatory merge-time synchronization.
+- [Comprehensive technical audit — 2026-12-14](comprehensive-technical-audit-2026-12-14.md): source-linked audit baseline at `97a501f`, verified V2/V3 boundaries, NLP evaluation, Ollama runner and CI evidence; PR #313 integrates this snapshot into `main`.
+- [V3 shadow baseline — Gemma 4 12B — 2026-12-14](../quality/v3-shadow-baseline-2026-12-14-gemma4-12b.md): sanitized live evidence motivating PR #314; diagnostic shadow only, not full acceptance.
+- [Player understanding master roadmap — 2026-11-21](player-understanding-roadmap-2026-11-21.md): current NLU delivery ledger, reconciled through PR #313, with PR #314 diagnostics work in progress, acceptance gates and mandatory merge-time synchronization.
 - [Intent prompt-builder boundary — 2026-12-11](intent-prompt-builder-boundary-2026-12-11.md): ownership of prompt templates, bounded context rendering and UTF-8 budgets after PR #310; records compatibility and evidence invariants.
 - [Intent response-validation boundary — 2026-12-11](intent-response-validation-boundary-2026-12-11.md): typed response validation and edit-only pending-correction protocol after PR #311, including safe diagnostics and durable compatibility.
 - [Prompt-injection threat model — 2026-12-11](prompt-injection-threat-model-2026-12-11.md): trust domains, reversible untrusted-data rendering, adversarial regression surfaces and residual model-behavior risk introduced by PR #312.

@@ -12,6 +12,7 @@ import enum
 import json
 import re
 import unicodedata
+from collections.abc import Callable
 from typing import Any
 
 from models.semantic_frames import (
@@ -217,16 +218,20 @@ def _prefixed_id(value: Any, prefix: str, name: str = "local_id") -> str:
 
 def _enum(enum_type: type[enum.Enum], value: Any, name: str) -> Any:
     if not isinstance(value, str):
-        raise TypeError(f"{name} must be an enum string")
+        raise TurnInterpretationV3ValidationError("invalid_enum_type", name)
     try:
         return enum_type(value)
     except ValueError:
-        raise ValueError(f"{name} contains an unsupported value") from None
+        raise TurnInterpretationV3ValidationError(
+            "unsupported_enum_value", name
+        ) from None
 
 
 def _keys(payload: Any, expected: set[str], name: str) -> dict[str, Any]:
-    if not isinstance(payload, dict) or set(payload) != expected:
-        raise ValueError(f"{name} has missing or unexpected fields")
+    if not isinstance(payload, dict):
+        raise TurnInterpretationV3ValidationError("invalid_object_type", name)
+    if set(payload) != expected:
+        raise TurnInterpretationV3ValidationError("invalid_object_shape", name)
     return payload
 
 
@@ -237,9 +242,51 @@ def _sequence(
     *,
     minimum: int = 0,
 ) -> tuple[Any, ...]:
-    if not isinstance(value, list) or not minimum <= len(value) <= maximum:
-        raise ValueError(f"{name} must be a bounded array")
+    if not isinstance(value, list):
+        raise TurnInterpretationV3ValidationError("invalid_array_type", name)
+    if not minimum <= len(value) <= maximum:
+        raise TurnInterpretationV3ValidationError("invalid_array_size", name)
     return tuple(value)
+
+
+def _decode_records[Record](
+    value: Any,
+    *,
+    field_path: str,
+    maximum: int,
+    decoder: Callable[[Any], Record],
+    minimum: int = 0,
+) -> tuple[Record, ...]:
+    """Decode bounded record arrays and preserve safe nested failure locations."""
+    raw_items = _sequence(
+        value,
+        field_path,
+        maximum,
+        minimum=minimum,
+    )
+    decoded: list[Record] = []
+    for index, item in enumerate(raw_items):
+        try:
+            decoded.append(decoder(item))
+        except TurnInterpretationV3ValidationError as exc:
+            detail = exc.field_path.strip("/")
+            path = f"{field_path}/{index}"
+            if detail:
+                path = f"{path}/{detail}"
+            raise TurnInterpretationV3ValidationError(exc.code, path) from None
+        except KeyError:
+            raise TurnInterpretationV3ValidationError(
+                "missing_record_field", f"{field_path}/{index}"
+            ) from None
+        except TypeError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", f"{field_path}/{index}"
+            ) from None
+        except ValueError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_value", f"{field_path}/{index}"
+            ) from None
+    return tuple(decoded)
 
 
 def _fold(value: str) -> str:
@@ -290,14 +337,25 @@ class EvidenceSpan:
     @classmethod
     def from_payload(cls, payload: Any, *, source_text: str) -> EvidenceSpan:
         raw = _keys(payload, {"start", "end", "text", "source"}, "evidence_span")
-        span = cls(
-            start=raw["start"],
-            end=raw["end"],
-            text=_text(raw["text"], "evidence span text", 500),
-            source=raw["source"],
-        )
-        span.validate_source(source_text)
-        return span
+        try:
+            span = cls(
+                start=raw["start"],
+                end=raw["end"],
+                text=_text(raw["text"], "evidence span text", 500),
+                source=raw["source"],
+            )
+            span.validate_source(source_text)
+            return span
+        except TurnInterpretationV3ValidationError:
+            raise
+        except TypeError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_evidence_span_type", "evidence_span"
+            ) from None
+        except ValueError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_evidence_span_value", "evidence_span"
+            ) from None
 
 
 def _validate_span_order(spans: tuple[EvidenceSpan, ...], name: str) -> None:
@@ -316,15 +374,32 @@ def _validate_record_order(records: tuple[Any, ...], name: str) -> None:
         raise ValueError(f"{name} must preserve source order")
 
 
-def _parse_spans(payload: Any, *, source_text: str, name: str, minimum: int = 1) -> tuple[EvidenceSpan, ...]:
-    raw = _sequence(
+def _parse_spans(
+    payload: Any,
+    *,
+    source_text: str,
+    name: str,
+    minimum: int = 1,
+    field_path: str = "evidence_spans",
+) -> tuple[EvidenceSpan, ...]:
+    spans = _decode_records(
         payload,
-        name,
-        MAX_EVIDENCE_SPANS_PER_RECORD,
+        field_path=field_path,
+        maximum=MAX_EVIDENCE_SPANS_PER_RECORD,
         minimum=minimum,
+        decoder=lambda item: EvidenceSpan.from_payload(
+            item,
+            source_text=source_text,
+        ),
     )
-    spans = tuple(EvidenceSpan.from_payload(item, source_text=source_text) for item in raw)
-    _validate_span_order(spans, name)
+    try:
+        _validate_span_order(spans, name)
+    except TurnInterpretationV3ValidationError:
+        raise
+    except (TypeError, ValueError):
+        raise TurnInterpretationV3ValidationError(
+            "invalid_evidence_span_order", field_path
+        ) from None
     return spans
 
 
@@ -410,6 +485,7 @@ class UtteranceAct:
             source_text=source_text,
             name="quote spans",
             minimum=0,
+            field_path="quote_spans",
         )
         speaker = None if raw["speaker_mention"] is None else _parse_mention(
             raw["speaker_mention"], spans=evidence, name="speaker mention"
@@ -1076,37 +1152,73 @@ class TurnInterpretationV3:
         """Decode strict model output and bind every span to current player text."""
         if not isinstance(source_text, str) or not source_text.strip() or len(source_text) > MAX_SOURCE_CHARS:
             raise TurnInterpretationV3ValidationError("invalid_source_text", "source_text")
+
+        raw = _keys(
+            payload,
+            {
+                "schema_version", "utterance_acts", "events",
+                "discourse_links", "world_facts", "clarification_candidates",
+            },
+            "payload",
+        )
+        schema_version = raw["schema_version"]
+        if isinstance(schema_version, bool) or not isinstance(schema_version, int):
+            raise TurnInterpretationV3ValidationError(
+                "invalid_schema_version", "schema_version"
+            )
+        if schema_version != SCHEMA_VERSION:
+            raise TurnInterpretationV3ValidationError(
+                "unsupported_schema_version", "schema_version"
+            )
+
+        acts = _decode_records(
+            raw["utterance_acts"],
+            field_path="utterance_acts",
+            maximum=MAX_UTTERANCE_ACTS,
+            decoder=lambda item: UtteranceAct.from_payload(
+                item,
+                source_text=source_text,
+            ),
+        )
+        events = _decode_records(
+            raw["events"],
+            field_path="events",
+            maximum=MAX_EVENT_FRAMES,
+            decoder=lambda item: EventFrame.from_payload(
+                item,
+                source_text=source_text,
+            ),
+        )
+        links = _decode_records(
+            raw["discourse_links"],
+            field_path="discourse_links",
+            maximum=MAX_DISCOURSE_LINKS,
+            decoder=lambda item: DiscourseLink.from_payload(
+                item,
+                source_text=source_text,
+            ),
+        )
+        facts = _decode_records(
+            raw["world_facts"],
+            field_path="world_facts",
+            maximum=MAX_WORLD_FACT_CANDIDATES,
+            decoder=lambda item: WorldFactCandidate.from_payload(
+                item,
+                source_text=source_text,
+            ),
+        )
+        clarifications = _decode_records(
+            raw["clarification_candidates"],
+            field_path="clarification_candidates",
+            maximum=MAX_CLARIFICATION_CANDIDATES,
+            decoder=lambda item: ClarificationCandidate.from_payload(
+                item,
+                source_text=source_text,
+            ),
+        )
         try:
-            raw = _keys(
-                payload,
-                {
-                    "schema_version", "utterance_acts", "events",
-                    "discourse_links", "world_facts", "clarification_candidates",
-                },
-                "turn_interpretation_v3",
-            )
-            acts = tuple(
-                UtteranceAct.from_payload(item, source_text=source_text)
-                for item in _sequence(raw["utterance_acts"], "utterance_acts", MAX_UTTERANCE_ACTS)
-            )
-            events = tuple(
-                EventFrame.from_payload(item, source_text=source_text)
-                for item in _sequence(raw["events"], "events", MAX_EVENT_FRAMES)
-            )
-            links = tuple(
-                DiscourseLink.from_payload(item, source_text=source_text)
-                for item in _sequence(raw["discourse_links"], "discourse_links", MAX_DISCOURSE_LINKS)
-            )
-            facts = tuple(
-                WorldFactCandidate.from_payload(item, source_text=source_text)
-                for item in _sequence(raw["world_facts"], "world_facts", MAX_WORLD_FACT_CANDIDATES)
-            )
-            clarifications = tuple(
-                ClarificationCandidate.from_payload(item, source_text=source_text)
-                for item in _sequence(raw["clarification_candidates"], "clarification_candidates", MAX_CLARIFICATION_CANDIDATES)
-            )
             return cls(
-                schema_version=raw["schema_version"],
+                schema_version=schema_version,
                 utterance_acts=acts,
                 events=events,
                 discourse_links=links,
@@ -1115,8 +1227,14 @@ class TurnInterpretationV3:
             )
         except TurnInterpretationV3ValidationError:
             raise
-        except (TypeError, ValueError, KeyError):
-            raise TurnInterpretationV3ValidationError("invalid_payload", "payload") from None
+        except TypeError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_graph_type", "graph"
+            ) from None
+        except (ValueError, KeyError):
+            raise TurnInterpretationV3ValidationError(
+                "invalid_graph", "graph"
+            ) from None
 
     @classmethod
     def from_json(cls, payload: str, *, source_text: str) -> TurnInterpretationV3:
