@@ -18,7 +18,9 @@ from typing import Any
 from models.semantic_frames import (
     SemanticActionFamily,
     SemanticArgument,
+    SemanticArgumentRole,
     SemanticMention,
+    SemanticObjectKind,
     SemanticPolarity,
     SemanticRelationFamily,
 )
@@ -293,9 +295,19 @@ def _fold(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold()
 
 
-def _require_in_spans(spans: tuple[EvidenceSpan, ...], value: str, name: str) -> None:
+def _require_in_spans(
+    spans: tuple[EvidenceSpan, ...],
+    value: str,
+    name: str,
+    *,
+    field_path: str | None = None,
+) -> None:
     normalized = _fold(value)
     if not any(normalized in _fold(span.text) for span in spans):
+        if field_path is not None:
+            raise TurnInterpretationV3ValidationError(
+                "ungrounded_literal", field_path
+            ) from None
         raise ValueError(f"{name} is not grounded in its evidence spans")
 
 
@@ -418,6 +430,76 @@ def _parse_mention(
     return mention
 
 
+def _event_local_id(value: Any, *, prefix: str, field_path: str) -> str:
+    try:
+        return _prefixed_id(value, prefix, field_path)
+    except TypeError:
+        raise TurnInterpretationV3ValidationError(
+            "invalid_local_id_type", field_path
+        ) from None
+    except ValueError:
+        raise TurnInterpretationV3ValidationError(
+            "invalid_local_id", field_path
+        ) from None
+
+
+def _event_text(value: Any, *, field_path: str, maximum: int = 120) -> str:
+    try:
+        return _text(value, field_path, maximum)
+    except TypeError:
+        raise TurnInterpretationV3ValidationError(
+            "invalid_text_type", field_path
+        ) from None
+    except ValueError:
+        raise TurnInterpretationV3ValidationError(
+            "invalid_text_value", field_path
+        ) from None
+
+
+def _parse_event_mention(
+    payload: Any,
+    *,
+    evidence_text: str,
+    field_path: str,
+) -> SemanticMention:
+    raw = _keys(payload, {"text", "kind_hint"}, field_path)
+    value = raw["text"]
+    if not isinstance(value, str):
+        raise TurnInterpretationV3ValidationError(
+            "invalid_text_type", f"{field_path}/text"
+        )
+    normalized = value.strip()
+    if not normalized or len(normalized) > 120:
+        raise TurnInterpretationV3ValidationError(
+            "invalid_text_value", f"{field_path}/text"
+        )
+    if _fold(normalized) not in _fold(evidence_text):
+        raise TurnInterpretationV3ValidationError(
+            "ungrounded_mention", f"{field_path}/text"
+        )
+    kind_hint = _enum(
+        SemanticObjectKind,
+        raw["kind_hint"],
+        f"{field_path}/kind_hint",
+    )
+    return SemanticMention(text=normalized, kind_hint=kind_hint)
+
+
+def _parse_event_argument(
+    payload: Any,
+    *,
+    evidence_text: str,
+) -> SemanticArgument:
+    raw = _keys(payload, {"role", "mention"}, "argument")
+    role = _enum(SemanticArgumentRole, raw["role"], "role")
+    mention = _parse_event_mention(
+        raw["mention"],
+        evidence_text=evidence_text,
+        field_path="mention",
+    )
+    return SemanticArgument(role=role, mention=mention)
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class UtteranceAct:
     """Communicative act, separate from the event/proposition it contains."""
@@ -521,40 +603,99 @@ class EventFrame:
     temporal_expression: str | None = None
 
     def __post_init__(self) -> None:
-        _prefixed_id(self.local_id, "event_")
-        _prefixed_id(self.source_act_id, "act_", "source_act_id")
-        _text(self.predicate_surface, "predicate_surface", 120)
+        _event_local_id(
+            self.local_id,
+            prefix="event_",
+            field_path="local_id",
+        )
+        _event_local_id(
+            self.source_act_id,
+            prefix="act_",
+            field_path="source_act_id",
+        )
+        _event_text(
+            self.predicate_surface,
+            field_path="predicate_surface",
+        )
         if not isinstance(self.family, SemanticActionFamily):
-            raise TypeError("family must be a SemanticActionFamily")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "family"
+            )
         if not isinstance(self.arguments, tuple) or len(self.arguments) > MAX_EVENT_ARGUMENTS:
-            raise ValueError("event arguments must be a bounded tuple")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_array_size", "arguments"
+            )
         if any(not isinstance(item, SemanticArgument) for item in self.arguments):
-            raise TypeError("arguments must contain SemanticArgument values")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", "arguments"
+            )
         if len({
             (item.role, item.mention.text.casefold()) for item in self.arguments
         }) != len(self.arguments):
-            raise ValueError("event arguments must not repeat role/mention pairs")
+            raise TurnInterpretationV3ValidationError(
+                "duplicate_event_argument", "arguments"
+            )
         if not isinstance(self.polarity, SemanticPolarity):
-            raise TypeError("polarity must be a SemanticPolarity")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "polarity"
+            )
         if not isinstance(self.epistemic_status, EpistemicStatus):
-            raise TypeError("epistemic_status must be an EpistemicStatus")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "epistemic_status"
+            )
         if not isinstance(self.action_phase, ActionPhase):
-            raise TypeError("action_phase must be an ActionPhase")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "action_phase"
+            )
         if not isinstance(self.evidence_spans, tuple) or not 1 <= len(self.evidence_spans) <= MAX_EVIDENCE_SPANS_PER_RECORD:
-            raise ValueError("event frame requires bounded evidence spans")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_array_size", "evidence_spans"
+            )
         if any(not isinstance(item, EvidenceSpan) for item in self.evidence_spans):
-            raise TypeError("evidence_spans must contain EvidenceSpan values")
-        _validate_span_order(self.evidence_spans, "event evidence")
-        _require_in_spans(self.evidence_spans, self.predicate_surface, "predicate_surface")
-        for argument in self.arguments:
-            _require_in_spans(self.evidence_spans, argument.mention.text, "argument mention")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", "evidence_spans"
+            )
+        try:
+            _validate_span_order(self.evidence_spans, "event evidence")
+        except (TypeError, ValueError):
+            raise TurnInterpretationV3ValidationError(
+                "invalid_evidence_span_order", "evidence_spans"
+            ) from None
+        _require_in_spans(
+            self.evidence_spans,
+            self.predicate_surface,
+            "predicate_surface",
+            field_path="predicate_surface",
+        )
+        for index, argument in enumerate(self.arguments):
+            _require_in_spans(
+                self.evidence_spans,
+                argument.mention.text,
+                "argument mention",
+                field_path=f"arguments/{index}/mention/text",
+            )
         if self.attributed_source is not None:
             if not isinstance(self.attributed_source, SemanticMention):
-                raise TypeError("attributed_source must be a SemanticMention or None")
-            _require_in_spans(self.evidence_spans, self.attributed_source.text, "attributed_source")
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_record_type", "attributed_source"
+                )
+            _require_in_spans(
+                self.evidence_spans,
+                self.attributed_source.text,
+                "attributed_source",
+                field_path="attributed_source/text",
+            )
         if self.temporal_expression is not None:
-            _text(self.temporal_expression, "temporal_expression", 120)
-            _require_in_spans(self.evidence_spans, self.temporal_expression, "temporal_expression")
+            _event_text(
+                self.temporal_expression,
+                field_path="temporal_expression",
+            )
+            _require_in_spans(
+                self.evidence_spans,
+                self.temporal_expression,
+                "temporal_expression",
+                field_path="temporal_expression",
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -582,28 +723,59 @@ class EventFrame:
             },
             "event_frame",
         )
-        evidence = _parse_spans(raw["evidence_spans"], source_text=source_text, name="event evidence")
-        arguments_raw = _sequence(raw["arguments"], "event arguments", MAX_EVENT_ARGUMENTS)
-        arguments = tuple(
-            SemanticArgument.from_payload(
-                item,
-                evidence_text="\n".join(span.text for span in evidence),
-            )
-            for item in arguments_raw
+        evidence = _parse_spans(
+            raw["evidence_spans"],
+            source_text=source_text,
+            name="event evidence",
+            field_path="evidence_spans",
         )
-        attributed = None if raw["attributed_source"] is None else _parse_mention(
-            raw["attributed_source"], spans=evidence, name="attributed source"
+        evidence_text = "\n".join(span.text for span in evidence)
+        arguments = _decode_records(
+            raw["arguments"],
+            field_path="arguments",
+            maximum=MAX_EVENT_ARGUMENTS,
+            decoder=lambda item: _parse_event_argument(
+                item,
+                evidence_text=evidence_text,
+            ),
+        )
+        attributed = (
+            None
+            if raw["attributed_source"] is None
+            else _parse_event_mention(
+                raw["attributed_source"],
+                evidence_text=evidence_text,
+                field_path="attributed_source",
+            )
         )
         return cls(
-            local_id=_local_id(raw["local_id"]),
-            source_act_id=_local_id(raw["source_act_id"], "source_act_id"),
-            predicate_surface=_text(raw["predicate_surface"], "predicate_surface", 120),
+            local_id=_event_local_id(
+                raw["local_id"],
+                prefix="event_",
+                field_path="local_id",
+            ),
+            source_act_id=_event_local_id(
+                raw["source_act_id"],
+                prefix="act_",
+                field_path="source_act_id",
+            ),
+            predicate_surface=_event_text(
+                raw["predicate_surface"],
+                field_path="predicate_surface",
+            ),
             family=_enum(SemanticActionFamily, raw["family"], "family"),
             arguments=arguments,
             polarity=_enum(SemanticPolarity, raw["polarity"], "polarity"),
             epistemic_status=_enum(EpistemicStatus, raw["epistemic_status"], "epistemic_status"),
             action_phase=_enum(ActionPhase, raw["action_phase"], "action_phase"),
-            temporal_expression=None if raw["temporal_expression"] is None else _text(raw["temporal_expression"], "temporal_expression", 120),
+            temporal_expression=(
+                None
+                if raw["temporal_expression"] is None
+                else _event_text(
+                    raw["temporal_expression"],
+                    field_path="temporal_expression",
+                )
+            ),
             attributed_source=attributed,
             evidence_spans=evidence,
         )
