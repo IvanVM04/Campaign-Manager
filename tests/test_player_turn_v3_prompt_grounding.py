@@ -1,0 +1,30 @@
+"""Regression tests for the V3 prompt's strict evidence-grounding guidance."""
+
+from services.turns.player_turn_v3_prompt import V3_PROMPT_VERSION, V3_SYSTEM_PROMPT
+
+
+def test_v3_prompt_requires_event_arguments_to_be_grounded_per_event():
+    assert "evidence_spans" in V3_SYSTEM_PROMPT
+    assert "dentro de uno de los" in V3_SYSTEM_PROMPT
+    assert "Omite ese argumento si no hay una mención textual expresa" in V3_SYSTEM_PROMPT
+    assert "nunca lo resuelvas con el nombre del contexto" in V3_SYSTEM_PROMPT
+
+
+def test_v3_prompt_only_allows_explicit_literal_temporal_expressions():
+    assert "temporal_expression" in V3_SYSTEM_PROMPT
+    assert "debe ser `null`" in V3_SYSTEM_PROMPT
+    assert "No infieras hora, fecha, duración" in V3_SYSTEM_PROMPT
+
+
+def test_v3_prompt_preserves_inflected_predicate_surface():
+    assert "forma superficial exacta" in V3_SYSTEM_PROMPT
+    assert "nunca «atascarse» ni «atascar»" in V3_SYSTEM_PROMPT
+
+
+def test_v3_prompt_disambiguates_repeated_evidence_with_contiguous_context():
+    assert "amplía el span con el" in V3_SYSTEM_PROMPT
+    assert "No reutilices un fragmento ambiguo" in V3_SYSTEM_PROMPT
+
+
+def test_v3_prompt_version_tracks_the_grounding_revision():
+    assert V3_PROMPT_VERSION == "player-turn-v3-holistic-2026-12-15-pr316"
