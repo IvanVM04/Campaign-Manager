@@ -249,14 +249,14 @@ def _sequence(
     return tuple(value)
 
 
-def _decode_records[_Record](
+def _decode_records[Record](
     value: Any,
     *,
     field_path: str,
     maximum: int,
-    decoder: Callable[[Any], _Record],
+    decoder: Callable[[Any], Record],
     minimum: int = 0,
-) -> tuple[_Record, ...]:
+) -> tuple[Record, ...]:
     """Decode bounded record arrays and preserve safe nested failure locations."""
     raw_items = _sequence(
         value,
@@ -264,7 +264,7 @@ def _decode_records[_Record](
         maximum,
         minimum=minimum,
     )
-    decoded: list[_Record] = []
+    decoded: list[Record] = []
     for index, item in enumerate(raw_items):
         try:
             decoded.append(decoder(item))
