@@ -507,4 +507,7 @@ def test_shadow_v3_validation_failure_does_not_discard_valid_v2_result():
     assert comparison.v3_interpretation is None
     assert comparison.v3_error_code == "invalid_object_shape"
     assert comparison.v3_error_field == "payload"
+    diagnostic_shape = comparison_shape(comparison)["v3"]
+    assert diagnostic_shape["error_code"] == "invalid_object_shape"
+    assert diagnostic_shape["error_field"] == "payload"
     assert comparison.v2_analysis.active_step_index == 0
