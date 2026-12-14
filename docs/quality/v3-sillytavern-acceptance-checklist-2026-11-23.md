@@ -1,6 +1,15 @@
 # V3 acceptance, rollout readiness and SillyTavern checklist — 2026-11-23
 
-**Status reconciled:** 2026-11-24. PRs #301–#304 are superseded drafts; #305 is the current consolidated draft candidate.  
+**Status reconciled:** 2026-12-14. PR #305 is merged; the V3 durable runtime is connected behind default-off flags.  
+**Current decision:** `HOLD V2`.  
+**Production authority:** v2.  
+**Latest code baseline:** `main` at `97a501fdebd75831b84ef0c37c223cb66ec0c2c5` (PR #312 merge).  
+**V3 durable integration:** #301–#305 are merged; same-node target clarification and manual-roll continuations exist. Gate B still has unsupported character-operation projection, actor/role clarification gaps and outstanding lease/crash/stale-revision/negative-control/historical replay evidence.  
+**Ollama acceptance:** NOT RUN.  
+**Manual SillyTavern acceptance:** NOT RUN.  
+
+> The detailed candidate labels and status tables below preserve their 2026-11-23/24 historical context. Use this dated reconciliation as the current status; do not treat old “#305 draft” wording as a statement about `main` today.
+
 **Current decision:** `HOLD V2`.  
 **Production authority:** v2.  
 **Latest candidate:** #305; full CI revalidation of its corrected head is pending.  
