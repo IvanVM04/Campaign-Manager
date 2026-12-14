@@ -12,7 +12,8 @@ import enum
 import json
 import re
 import unicodedata
-from typing import Any, Callable, TypeVar
+from collections.abc import Callable
+from typing import Any
 
 from models.semantic_frames import (
     SemanticActionFamily,
@@ -248,10 +249,7 @@ def _sequence(
     return tuple(value)
 
 
-_Record = TypeVar("_Record")
-
-
-def _decode_records(
+def _decode_records[_Record](
     value: Any,
     *,
     field_path: str,
