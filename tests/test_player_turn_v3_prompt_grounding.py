@@ -13,7 +13,8 @@ def test_v3_prompt_requires_event_arguments_to_be_grounded_per_event():
 def test_v3_prompt_only_allows_explicit_literal_temporal_expressions():
     assert "temporal_expression" in V3_SYSTEM_PROMPT
     assert "debe ser `null`" in V3_SYSTEM_PROMPT
-    assert "No infieras hora, fecha, duración" in V3_SYSTEM_PROMPT
+    assert "No infieras hora," in V3_SYSTEM_PROMPT
+    assert "fecha, duración, novedad o tiempo" in V3_SYSTEM_PROMPT
 
 
 def test_v3_prompt_preserves_inflected_predicate_surface():
