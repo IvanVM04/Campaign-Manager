@@ -213,6 +213,76 @@ def test_decoder_reports_unsupported_enum_at_the_nested_field():
     assert source not in str(error.value)
 
 
+def test_decoder_reports_event_predicate_grounding_at_its_field():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"][0]["predicate_surface"] = "salta"
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "ungrounded_literal"
+    assert error.value.field_path == "events/0/predicate_surface"
+    assert "salta" not in str(error.value)
+    assert source not in str(error.value)
+
+
+def test_decoder_reports_event_argument_role_at_its_nested_field():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"][0]["arguments"][0]["role"] = "observer"
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "unsupported_enum_value"
+    assert error.value.field_path == "events/0/arguments/0/role"
+    assert source not in str(error.value)
+
+
+def test_decoder_reports_event_argument_mention_evidence_at_its_nested_field():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"][0]["arguments"][0]["mention"] = _mention("Mara")
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "ungrounded_mention"
+    assert error.value.field_path == "events/0/arguments/0/mention/text"
+    assert "Mara" not in str(error.value)
+    assert source not in str(error.value)
+
+
+def test_decoder_reports_event_identifier_namespace_at_its_field():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"][0]["local_id"] = "evt_cross"
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "invalid_local_id"
+    assert error.value.field_path == "events/0/local_id"
+    assert "evt_cross" not in str(error.value)
+
+
+def test_decoder_reports_duplicate_event_arguments_at_the_collection():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["events"][0]["arguments"].append({
+        "role": "theme",
+        "mention": _mention("el puente", "location"),
+    })
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "duplicate_event_argument"
+    assert error.value.field_path == "events/0/arguments"
+    assert source not in str(error.value)
+
+
 def test_decoder_reports_graph_invariant_failures_separately():
     source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
     payload = _payload(source)
