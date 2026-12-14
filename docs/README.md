@@ -5,10 +5,11 @@ This is the navigation entry point for maintainers, coding agents and product wo
 - [V3 action-preview runtime integration — 2026-11-22](architecture/v3-action-preview-runtime-integration-2026-11-22.md)
 - [V3 world facts durable commit — 2026-11-22](architecture/v3-world-facts-durable-commit-2026-11-22.md)
 - [V3 acceptance and SillyTavern checklist — 2026-11-23](quality/v3-sillytavern-acceptance-checklist-2026-11-23.md) — frozen Ollama gate, separate durable-runtime/SillyTavern evidence, and conservative HOLD V2 rule.
-## Current source of truth — 2026-11-21
+## Current source of truth — 2026-12-14
 
-**Prioridad técnica máxima:** programa de comprensión semántica y robustez del turno; main reconciliado hasta PR #311 (`3edf63a235ce4bfec78bd768efe2690cda8d98f6`), con PR #312 de threat model/prompt injection en curso. V3 continúa desactivado por defecto y V2 es la autoridad de producción.
-- [Roadmap maestro de comprensión semántica — 2026-11-21](architecture/player-understanding-roadmap-2026-11-21.md) — fuente de verdad para PRs, dependencias, gates y estado de implementación.
+**Prioridad técnica máxima:** comprensión semántica y robustez del turno; `main` está reconciliado hasta PR #312 (`97a501fdebd75831b84ef0c37c223cb66ec0c2c5`). V3 dispone de ejecución durable conectada detrás de flags default-off; V2 sigue siendo la autoridad de producción. Las evaluaciones live de Ollama y SillyTavern siguen sin ejecutarse.
+- [Auditoría técnica completa — 2026-12-14](architecture/comprehensive-technical-audit-2026-12-14.md) — baseline `97a501f`, estado real V2/V3, pipeline NLP/Ollama, corpus, gates de release, CI y prioridades.
+- [Roadmap maestro de comprensión semántica — 2026-11-21](architecture/player-understanding-roadmap-2026-11-21.md) — fuente de verdad para PRs, dependencias, gates y estado de implementación; reconciliado hasta #312.
 - [Contrato de IntentPromptBuilder — 2026-12-11](architecture/intent-prompt-builder-boundary-2026-12-11.md) — separación de construcción de prompts sin cambiar el contrato semántico ni las fronteras de evidencia.
 - [Contrato de validación de respuestas y correcciones — 2026-12-11](architecture/intent-response-validation-boundary-2026-12-11.md) — decodificación estricta, diagnósticos seguros y corrección tipada limitada al estado durable pendiente.
 - [Threat model de prompt injection — 2026-12-11](architecture/prompt-injection-threat-model-2026-12-11.md) — activos, dominios de confianza, superficies de prompt, mitigaciones reversibles, pruebas adversariales y riesgo residual.
@@ -39,7 +40,7 @@ Read these first. They describe the current product target, source-verified impl
 - [World-fact eligibility and persistence policy — 2026-11-20](architecture/player-world-fact-policy-2026-11-20.md) — PR #288: política backend de hechos persistentes, resolución canónica visible, escritura append-only de atributos, relaciones dirigidas/idempotentes y recibos ligados al checkpoint; todavía no conectada al runtime v2.
 - [Diseño de comprensión de lenguaje — 2026-11-19](architecture/player-language-understanding-architecture-2026-11-19.md) — snapshot histórico del pipeline v2 y del trabajo estructural #267–#272; no describe el diseño objetivo propuesto el 20 de noviembre.
 - [Documentation freshness audit](architecture/documentation-audit-2026-11-18.md) — file-by-file classification, stale statements found, documents updated, historical material retained and remaining documentation gaps.
-- [Current NLU roadmap](architecture/player-understanding-roadmap-2026-11-21.md) — maximum-priority, merge-tracked implementation sequence, reconciled through PR #311. The 18 November quality roadmap is now a historical snapshot for its original broader quality scope.
+- [Current NLU roadmap](architecture/player-understanding-roadmap-2026-11-21.md) — maximum-priority, merge-tracked implementation sequence, reconciled through PR #311. The 18 November quality roadmap is now a historical snapshot for its original broader quality scope. The 14 December technical audit records the latest source-verified baseline and outstanding live gates.
 - [Quickstart for the current MVP](mvp-quickstart.md) — executable local setup through the current SillyTavern integration; explicitly lists what is not yet implemented.
 - [README](../README.md) — project overview, quick setup, route summary and top-level engineering navigation.
 - [AGENTS.md](../AGENTS.md) — mandatory contributor/coding-agent instructions.

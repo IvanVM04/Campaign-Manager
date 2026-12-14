@@ -1,7 +1,7 @@
 # IntentPromptBuilder boundary — 2026-12-11
 
-**Status:** established by merged PR #310; prompt-data trust hardening added by PR #312 (open).  
-**Code baseline:** `main` at `29fabd462adc3e5d3a93719295d3f46308816c88` (PR #309).  
+**Status:** established by merged PR #310; prompt-data trust hardening merged in PR #312.  
+**Current code baseline:** `main` at `97a501fdebd75831b84ef0c37c223cb66ec0c2c5` (merge SHA of PR #312).  
 **Owner:** `services.turns.intent_prompt_builder.IntentPromptBuilder`.
 
 ## Purpose
