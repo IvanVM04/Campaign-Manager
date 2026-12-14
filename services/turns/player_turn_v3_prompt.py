@@ -6,7 +6,7 @@ from typing import Any
 
 from services.llm_prompt_contracts import UNTRUSTED_PROMPT_DATA_START
 
-V3_PROMPT_VERSION = "player-turn-v3-holistic-2026-11-21-pr294"
+V3_PROMPT_VERSION = "player-turn-v3-holistic-2026-12-15-pr316"
 V3_EVIDENCE_ALIGNMENT_VERSION = "exact-unique-substring-v1"
 
 V3_SYSTEM_PROMPT = """Eres el intérprete semántico holístico de una partida de rol.
@@ -109,10 +109,35 @@ ATRIBUCIÓN, EVIDENCIA Y TIEMPO
   registro: la cláusula para un acto, el predicado con sus argumentos para un
   evento, la relación/atributo completo para un hecho. quote_spans debe quedar
   dentro de la evidencia del acto que contiene la cita.
+- Para cada EventFrame, `evidence_spans` debe contener por sí mismo el predicado y
+  cada mención literal de sus argumentos. No basta con que una palabra aparezca
+  en otra parte del mensaje o en el historial: debe estar dentro de uno de los
+  spans de ESE evento. Selecciona un span contiguo suficientemente amplio para
+  incluir la cláusula completa y sus participantes expresados.
+- No conviertas sujetos gramaticalmente omitidos en menciones inventadas. En
+  español, una forma verbal en primera o segunda persona no autoriza a crear
+  `yo`, `tú`, `jugador`, `hablante` ni un personaje como mención de `agent`.
+  Omite ese argumento si no hay una mención textual expresa. Si aparece un
+  pronombre o clítico, conserva su forma literal solo cuando esté dentro de la
+  evidencia del propio evento; nunca lo resuelvas con el nombre del contexto.
+- `temporal_expression` debe ser `null` salvo que el mensaje contenga una
+  expresión temporal explícita y literal para ese evento. Si se informa, copia
+  exactamente esa secuencia desde la evidencia del evento. No infieras hora,
+  fecha, duración, novedad o tiempo por la conjugación verbal, el estado del
+  mundo ni el contexto.
+- `predicate_surface` conserva la forma superficial exacta, incluidas persona,
+  número, tiempo y clíticos: por ejemplo, ante «La puerta se atasca», usa
+  «se atasca», nunca «atascarse» ni «atascar». No conviertas verbos conjugados
+  a infinitivo ni a lema.
 - EvidenceSpan.start y end son índices Unicode de Python, no bytes UTF-8.
   start es inclusivo, end exclusivo y text debe ser exactamente
   source_text[start:end]. Si el texto aparece varias veces, señala la
   ocurrencia correcta; nunca adivines offsets ni unas fragmentos no contiguos.
+- Si una frase breve de evidencia aparece varias veces, amplía el span con el
+  contexto contiguo mínimo que distinga la ocurrencia correcta y siga cubriendo
+  los campos que pretende sostener. El texto y los offsets deben identificar
+  esa misma ocurrencia exacta. No reutilices un fragmento ambiguo esperando que
+  el backend adivine cuál querías señalar.
 - Conserva predicate_surface literalmente como aparece; no lematices,
   traduzcas, completes ni parafrasees. La normalización de una relación va en
   normalized_relation_type, separada de predicate_surface.
