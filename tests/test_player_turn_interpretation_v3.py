@@ -170,7 +170,7 @@ def test_decoder_rejects_span_offsets_that_do_not_match_current_player_text():
 
     assert error.value.code == "invalid_evidence_span_value"
     assert error.value.field_path == (
-        "utterance_acts/0/utterance_act/evidence_spans/0/evidence_span"
+        "utterance_acts/0/evidence_spans/0/evidence_span"
     )
 
 
@@ -209,7 +209,7 @@ def test_decoder_reports_unsupported_enum_at_the_nested_field():
         TurnInterpretationV3.from_payload(payload, source_text=source)
 
     assert error.value.code == "unsupported_enum_value"
-    assert error.value.field_path == "events/0/event_frame/polarity"
+    assert error.value.field_path == "events/0/polarity"
     assert source not in str(error.value)
 
 
