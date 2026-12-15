@@ -36,7 +36,8 @@ def test_v3_prompt_specifies_valid_discourse_link_shapes():
     assert '"act:act_*"' in V3_SYSTEM_PROMPT
     assert "target_ref debe ser null" in V3_SYSTEM_PROMPT
     assert "anchor_candidate debe ser una" in V3_SYSTEM_PROMPT
-    assert "self" not in V3_SYSTEM_PROMPT.lower() or "self-referential" not in V3_SYSTEM_PROMPT.lower()
+    assert "no puede ser igual a" in V3_SYSTEM_PROMPT
+    assert "IDs canónicos" in V3_SYSTEM_PROMPT
 
 
 def test_v3_prompt_specifies_mutually_exclusive_world_fact_shapes():
