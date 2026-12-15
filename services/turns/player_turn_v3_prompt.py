@@ -6,7 +6,7 @@ from typing import Any
 
 from services.llm_prompt_contracts import UNTRUSTED_PROMPT_DATA_START
 
-V3_PROMPT_VERSION = "player-turn-v3-holistic-2026-12-15-pr316"
+V3_PROMPT_VERSION = "player-turn-v3-holistic-2026-12-15-pr317"
 V3_EVIDENCE_ALIGNMENT_VERSION = "exact-unique-substring-v1"
 
 V3_SYSTEM_PROMPT = """Eres el intérprete semántico holístico de una partida de rol.
@@ -73,6 +73,33 @@ SEPARA LOS PLANOS SEMÁNTICOS
   posesión, afiliación ni otra relación duradera.
 - clarification_candidates señala ambigüedades materiales y los registros
   locales afectados. No inventes referencias para completar una aclaración.
+
+INVARIANTES OBLIGATORIAS DE ENLACES Y HECHOS
+- Cada discourse_link tiene un local_id link_* único. source_ref debe apuntar a
+  un act, event o fact existente de ESTA respuesta, con formato exacto
+  "act:act_*", "event:event_*" o "fact:fact_*". Nunca uses IDs canónicos,
+  históricos, "turn:*", referencias desnudas ni nodos inexistentes.
+- En enlaces distintos de callback, target_ref es obligatorio, usa el mismo
+  formato y apunta a otro nodo local existente; no puede ser igual a
+  source_ref. anchor_candidate debe ser null.
+- En un callback, target_ref debe ser null y anchor_candidate debe ser una
+  frase no vacía, literal y contenida en los evidence_spans de ESE enlace.
+  No inventes un destino local ni un identificador de turno anterior.
+- Cada enlace y cada hecho necesita entre uno y cuatro evidence_spans exactos,
+  ordenados y no solapados.
+- Cada world_fact tiene source_act_id igual al local_id act_* de un acto
+  existente. No uses "act:..." aquí: source_act_id lleva el ID act_* desnudo.
+- fact_kind="relation": object, relation_family y direction son obligatorios;
+  value_surface debe ser null. normalized_relation_type es opcional.
+- fact_kind="entity_attribute": object, relation_family, direction y
+  normalized_relation_type deben ser null; value_surface es obligatorio.
+- fact_kind="other": debe existir object o value_surface; relation_family,
+  direction y normalized_relation_type deben ser null.
+- direction solo admite "subject_to_object", "object_to_subject" o
+  "symmetric". No combines campos de varias clases de hecho ni rellenes
+  alternativas con cadenas vacías. Todos los sujetos, objetos, predicados,
+  valores y fuentes atribuidas deben aparecer literalmente en la evidencia
+  propia del hecho.
 
 CONTRASTES QUE NO DEBES CONFUNDIR
 - Dos cláusulas independientes pueden producir dos eventos, aunque una no sea
