@@ -959,3 +959,63 @@ def test_contract_records_are_immutable_and_ids_are_local_namespaced_only():
     }
     with pytest.raises(TurnInterpretationV3ValidationError):
         TurnInterpretationV3.from_payload(bad_id, source_text=source)
+
+
+
+def test_decoder_localizes_invalid_discourse_link_shape():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["discourse_links"][0]["target_ref"] = None
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "invalid_link_shape"
+    assert error.value.field_path == "discourse_links/0/target_ref"
+    assert source not in str(error.value)
+
+
+def test_decoder_localizes_invalid_world_fact_shape():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    fact = payload["world_facts"][0]
+    fact["fact_kind"] = "entity_attribute"
+    fact["object"] = None
+    fact["relation_family"] = None
+    fact["normalized_relation_type"] = None
+    fact["direction"] = None
+    fact["value_surface"] = None
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "invalid_fact_shape"
+    assert error.value.field_path == "world_facts/0/value_surface"
+    assert source not in str(error.value)
+
+
+def test_decoder_localizes_ungrounded_world_fact_mentions():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["world_facts"][0]["subject"] = _mention("Darian")
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "ungrounded_mention"
+    assert error.value.field_path == "world_facts/0/subject/text"
+    assert "Darian" not in str(error.value)
+    assert source not in str(error.value)
+
+
+def test_decoder_localizes_invalid_discourse_reference():
+    source = "Aldric me advierte: «No cruces el puente». Mara es hermana de Aldric."
+    payload = _payload(source)
+    payload["discourse_links"][0]["source_ref"] = "turn:42"
+
+    with pytest.raises(TurnInterpretationV3ValidationError) as error:
+        TurnInterpretationV3.from_payload(payload, source_text=source)
+
+    assert error.value.code == "invalid_local_reference"
+    assert error.value.field_path == "discourse_links/0/source_ref"
+    assert source not in str(error.value)
