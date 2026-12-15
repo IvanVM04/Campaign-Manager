@@ -28,4 +28,20 @@ def test_v3_prompt_disambiguates_repeated_evidence_with_contiguous_context():
 
 
 def test_v3_prompt_version_tracks_the_grounding_revision():
-    assert V3_PROMPT_VERSION == "player-turn-v3-holistic-2026-12-15-pr316"
+    assert V3_PROMPT_VERSION == "player-turn-v3-holistic-2026-12-15-pr317"
+
+
+
+def test_v3_prompt_specifies_valid_discourse_link_shapes():
+    assert '"act:act_*"' in V3_SYSTEM_PROMPT
+    assert "target_ref debe ser null" in V3_SYSTEM_PROMPT
+    assert "anchor_candidate debe ser una" in V3_SYSTEM_PROMPT
+    assert "self" not in V3_SYSTEM_PROMPT.lower() or "self-referential" not in V3_SYSTEM_PROMPT.lower()
+
+
+def test_v3_prompt_specifies_mutually_exclusive_world_fact_shapes():
+    assert 'fact_kind="relation"' in V3_SYSTEM_PROMPT
+    assert 'fact_kind="entity_attribute"' in V3_SYSTEM_PROMPT
+    assert 'fact_kind="other"' in V3_SYSTEM_PROMPT
+    assert "value_surface debe ser null" in V3_SYSTEM_PROMPT
+    assert "relation_family, direction y normalized_relation_type deben ser null" in V3_SYSTEM_PROMPT
