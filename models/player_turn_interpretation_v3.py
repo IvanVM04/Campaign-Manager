@@ -900,11 +900,11 @@ class DiscourseLink:
             "discourse_link",
         )
         return cls(
-            local_id=_local_id(raw["local_id"]),
+            local_id=raw["local_id"],
             source_ref=raw["source_ref"],
             target_ref=raw["target_ref"],
             link_type=_enum(DiscourseLinkType, raw["link_type"], "link_type"),
-            anchor_candidate=None if raw["anchor_candidate"] is None else _text(raw["anchor_candidate"], "anchor_candidate", 160),
+            anchor_candidate=raw["anchor_candidate"],
             evidence_spans=_parse_spans(
                 raw["evidence_spans"],
                 source_text=source_text,
