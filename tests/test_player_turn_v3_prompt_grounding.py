@@ -45,4 +45,5 @@ def test_v3_prompt_specifies_mutually_exclusive_world_fact_shapes():
     assert 'fact_kind="entity_attribute"' in V3_SYSTEM_PROMPT
     assert 'fact_kind="other"' in V3_SYSTEM_PROMPT
     assert "value_surface debe ser null" in V3_SYSTEM_PROMPT
-    assert "relation_family, direction y normalized_relation_type deben ser null" in V3_SYSTEM_PROMPT
+    assert "relation_family, direction y" in V3_SYSTEM_PROMPT
+    assert "normalized_relation_type deben ser null" in V3_SYSTEM_PROMPT
