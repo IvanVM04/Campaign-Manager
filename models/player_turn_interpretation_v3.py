@@ -419,15 +419,26 @@ def _parse_mention(
     payload: Any,
     *,
     spans: tuple[EvidenceSpan, ...],
-    name: str,
+    field_path: str,
 ) -> SemanticMention:
-    mention = SemanticMention.from_payload(
-        payload,
-        evidence_text="\n".join(span.text for span in spans),
-        field_name=name,
+    raw = _keys(payload, {"text", "kind_hint"}, field_path)
+    mention_text = _event_text(
+        raw["text"],
+        field_path=f"{field_path}/text",
     )
-    _require_in_spans(spans, mention.text, name)
-    return mention
+    if not any(_fold(mention_text) in _fold(span.text) for span in spans):
+        raise TurnInterpretationV3ValidationError(
+            "ungrounded_mention",
+            f"{field_path}/text",
+        )
+    return SemanticMention(
+        text=mention_text,
+        kind_hint=_enum(
+            SemanticObjectKind,
+            raw["kind_hint"],
+            f"{field_path}/kind_hint",
+        ),
+    )
 
 
 def _event_local_id(value: Any, *, prefix: str, field_path: str) -> str:
@@ -570,10 +581,10 @@ class UtteranceAct:
             field_path="quote_spans",
         )
         speaker = None if raw["speaker_mention"] is None else _parse_mention(
-            raw["speaker_mention"], spans=evidence, name="speaker mention"
+            raw["speaker_mention"], spans=evidence, field_path="speaker_mention"
         )
         addressee = None if raw["addressee_mention"] is None else _parse_mention(
-            raw["addressee_mention"], spans=evidence, name="addressee mention"
+            raw["addressee_mention"], spans=evidence, field_path="addressee_mention"
         )
         return cls(
             local_id=_local_id(raw["local_id"]),
@@ -793,33 +804,83 @@ class DiscourseLink:
     anchor_candidate: str | None = None
 
     def __post_init__(self) -> None:
-        _prefixed_id(self.local_id, "link_")
+        try:
+            _prefixed_id(self.local_id, "link_")
+        except TypeError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_local_id_type", "local_id"
+            ) from None
+        except ValueError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_local_id", "local_id"
+            ) from None
         if not isinstance(self.source_ref, str) or _REFERENCE_RE.fullmatch(self.source_ref) is None:
-            raise ValueError("source_ref must identify a local act/event/fact")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_local_reference", "source_ref"
+            )
         if self.target_ref is not None and (
             not isinstance(self.target_ref, str)
             or _REFERENCE_RE.fullmatch(self.target_ref) is None
         ):
-            raise ValueError("target_ref must identify a local act/event/fact")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_local_reference", "target_ref"
+            )
         if not isinstance(self.link_type, DiscourseLinkType):
-            raise TypeError("link_type must be a DiscourseLinkType")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "link_type"
+            )
         if not isinstance(self.evidence_spans, tuple) or not 1 <= len(self.evidence_spans) <= MAX_EVIDENCE_SPANS_PER_RECORD:
-            raise ValueError("discourse link requires bounded evidence spans")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_evidence_span_count", "evidence_spans"
+            )
         if any(not isinstance(item, EvidenceSpan) for item in self.evidence_spans):
-            raise TypeError("evidence_spans must contain EvidenceSpan values")
-        _validate_span_order(self.evidence_spans, "discourse link evidence")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", "evidence_spans"
+            )
+        try:
+            _validate_span_order(self.evidence_spans, "discourse link evidence")
+        except (TypeError, ValueError):
+            raise TurnInterpretationV3ValidationError(
+                "invalid_evidence_span_order", "evidence_spans"
+            ) from None
         if self.link_type is DiscourseLinkType.CALLBACK:
             if self.target_ref is not None:
-                raise ValueError("callback cannot invent a historical local target")
-            anchor_candidate = _text(self.anchor_candidate, "anchor_candidate", 160)
-            _require_in_spans(self.evidence_spans, anchor_candidate, "anchor_candidate")
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_callback_shape", "target_ref"
+                )
+            try:
+                anchor_candidate = _text(
+                    self.anchor_candidate,
+                    "anchor_candidate",
+                    160,
+                )
+            except TypeError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_text_type", "anchor_candidate"
+                ) from None
+            except ValueError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_text_value", "anchor_candidate"
+                ) from None
+            _require_in_spans(
+                self.evidence_spans,
+                anchor_candidate,
+                "anchor_candidate",
+                field_path="anchor_candidate",
+            )
         else:
             if self.target_ref is None:
-                raise ValueError("non-callback discourse links require a local target_ref")
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_link_shape", "target_ref"
+                )
             if self.anchor_candidate is not None:
-                raise ValueError("anchor_candidate is reserved for callbacks")
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_link_shape", "anchor_candidate"
+                )
         if self.target_ref == self.source_ref:
-            raise ValueError("discourse link cannot point to itself")
+            raise TurnInterpretationV3ValidationError(
+                "self_referential_link", "target_ref"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -873,69 +934,194 @@ class WorldFactCandidate:
     attributed_source: SemanticMention | None = None
 
     def __post_init__(self) -> None:
-        _prefixed_id(self.local_id, "fact_")
-        _prefixed_id(self.source_act_id, "act_", "source_act_id")
+        for value, prefix, field_path in (
+            (self.local_id, "fact_", "local_id"),
+            (self.source_act_id, "act_", "source_act_id"),
+        ):
+            try:
+                _prefixed_id(value, prefix, field_path)
+            except TypeError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_local_id_type", field_path
+                ) from None
+            except ValueError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_local_id", field_path
+                ) from None
         if not isinstance(self.fact_kind, WorldFactKind):
-            raise TypeError("fact_kind must be a WorldFactKind")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "fact_kind"
+            )
         if not isinstance(self.subject, SemanticMention):
-            raise TypeError("subject must be a SemanticMention")
-        _text(self.predicate_surface, "predicate_surface", 120)
-        if not isinstance(self.polarity, SemanticPolarity):
-            raise TypeError("polarity must be a SemanticPolarity")
-        if not isinstance(self.epistemic_status, EpistemicStatus):
-            raise TypeError("epistemic_status must be an EpistemicStatus")
-        if not isinstance(self.temporal_scope, FactTemporalScope):
-            raise TypeError("temporal_scope must be a FactTemporalScope")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", "subject"
+            )
+        try:
+            _text(self.predicate_surface, "predicate_surface", 120)
+        except TypeError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_text_type", "predicate_surface"
+            ) from None
+        except ValueError:
+            raise TurnInterpretationV3ValidationError(
+                "invalid_text_value", "predicate_surface"
+            ) from None
+        for value, enum_type, field_path in (
+            (self.polarity, SemanticPolarity, "polarity"),
+            (self.epistemic_status, EpistemicStatus, "epistemic_status"),
+            (self.temporal_scope, FactTemporalScope, "temporal_scope"),
+        ):
+            if not isinstance(value, enum_type):
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_enum_type", field_path
+                )
         if not isinstance(self.evidence_spans, tuple) or not 1 <= len(self.evidence_spans) <= MAX_EVIDENCE_SPANS_PER_RECORD:
-            raise ValueError("world fact requires bounded evidence spans")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_evidence_span_count", "evidence_spans"
+            )
         if any(not isinstance(item, EvidenceSpan) for item in self.evidence_spans):
-            raise TypeError("evidence_spans must contain EvidenceSpan values")
-        _validate_span_order(self.evidence_spans, "world fact evidence")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", "evidence_spans"
+            )
+        try:
+            _validate_span_order(self.evidence_spans, "world fact evidence")
+        except (TypeError, ValueError):
+            raise TurnInterpretationV3ValidationError(
+                "invalid_evidence_span_order", "evidence_spans"
+            ) from None
         if self.object is not None and not isinstance(self.object, SemanticMention):
-            raise TypeError("object must be a SemanticMention or None")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", "object"
+            )
         if self.value_surface is not None:
-            _text(self.value_surface, "value_surface", MAX_FACT_TEXT_CHARS)
+            try:
+                _text(
+                    self.value_surface,
+                    "value_surface",
+                    MAX_FACT_TEXT_CHARS,
+                )
+            except TypeError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_text_type", "value_surface"
+                ) from None
+            except ValueError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_text_value", "value_surface"
+                ) from None
         if self.relation_family is not None and not isinstance(self.relation_family, SemanticRelationFamily):
-            raise TypeError("relation_family must be a SemanticRelationFamily or None")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "relation_family"
+            )
         if self.direction is not None and not isinstance(self.direction, RelationDirection):
-            raise TypeError("direction must be a RelationDirection or None")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_enum_type", "direction"
+            )
         if self.normalized_relation_type is not None:
-            normalized = _text(self.normalized_relation_type, "normalized_relation_type", 80)
+            try:
+                normalized = _text(
+                    self.normalized_relation_type,
+                    "normalized_relation_type",
+                    80,
+                )
+            except TypeError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_text_type", "normalized_relation_type"
+                ) from None
+            except ValueError:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_text_value", "normalized_relation_type"
+                ) from None
             if _NORMALIZED_RELATION_RE.fullmatch(normalized) is None:
-                raise ValueError("normalized_relation_type must use a bounded namespaced key")
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_normalized_relation_type",
+                    "normalized_relation_type",
+                )
         if self.attributed_source is not None and not isinstance(self.attributed_source, SemanticMention):
-            raise TypeError("attributed_source must be a SemanticMention or None")
+            raise TurnInterpretationV3ValidationError(
+                "invalid_record_type", "attributed_source"
+            )
 
         if self.fact_kind is WorldFactKind.RELATION:
-            if self.object is None or self.relation_family is None or self.direction is None:
-                raise ValueError("relation facts require object, relation_family and direction")
+            if self.object is None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "object"
+                )
+            if self.relation_family is None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "relation_family"
+                )
+            if self.direction is None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "direction"
+                )
             if self.value_surface is not None:
-                raise ValueError("relation facts cannot carry value_surface")
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "value_surface"
+                )
         elif self.fact_kind is WorldFactKind.ENTITY_ATTRIBUTE:
-            if self.object is not None or self.value_surface is None:
-                raise ValueError("entity-attribute facts require value_surface and no object")
-            if self.relation_family is not None or self.direction is not None or self.normalized_relation_type is not None:
-                raise ValueError("entity-attribute facts cannot carry relation fields")
+            if self.object is not None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "object"
+                )
+            if self.value_surface is None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "value_surface"
+                )
+            if self.relation_family is not None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "relation_family"
+                )
+            if self.direction is not None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "direction"
+                )
+            if self.normalized_relation_type is not None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "normalized_relation_type"
+                )
         elif self.fact_kind is WorldFactKind.OTHER:
             if self.object is None and self.value_surface is None:
-                raise ValueError("other fact candidates require an object or value")
-            if (
-                self.relation_family is not None
-                or self.direction is not None
-                or self.normalized_relation_type is not None
-            ):
-                raise ValueError("other fact candidates cannot carry relation fields")
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "object"
+                )
+            if self.relation_family is not None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "relation_family"
+                )
+            if self.direction is not None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "direction"
+                )
+            if self.normalized_relation_type is not None:
+                raise TurnInterpretationV3ValidationError(
+                    "invalid_fact_shape", "normalized_relation_type"
+                )
 
-        for name, mention in (
+        for field_path, mention in (
             ("subject", self.subject),
             ("object", self.object),
             ("attributed_source", self.attributed_source),
         ):
             if mention is not None:
-                _require_in_spans(self.evidence_spans, mention.text, name)
-        _require_in_spans(self.evidence_spans, self.predicate_surface, "predicate_surface")
+                _require_in_spans(
+                    self.evidence_spans,
+                    mention.text,
+                    field_path,
+                    field_path=f"{field_path}/text",
+                )
+        _require_in_spans(
+            self.evidence_spans,
+            self.predicate_surface,
+            "predicate_surface",
+            field_path="predicate_surface",
+        )
         if self.value_surface is not None:
-            _require_in_spans(self.evidence_spans, self.value_surface, "value_surface")
+            _require_in_spans(
+                self.evidence_spans,
+                self.value_surface,
+                "value_surface",
+                field_path="value_surface",
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -968,25 +1154,80 @@ class WorldFactCandidate:
             },
             "world_fact_candidate",
         )
-        evidence = _parse_spans(raw["evidence_spans"], source_text=source_text, name="fact evidence")
-        subject = _parse_mention(raw["subject"], spans=evidence, name="fact subject")
-        object_mention = None if raw["object"] is None else _parse_mention(
-            raw["object"], spans=evidence, name="fact object"
+        evidence = _parse_spans(
+            raw["evidence_spans"],
+            source_text=source_text,
+            name="fact evidence",
         )
-        attributed = None if raw["attributed_source"] is None else _parse_mention(
-            raw["attributed_source"], spans=evidence, name="fact attributed source"
+        subject = _parse_mention(
+            raw["subject"],
+            spans=evidence,
+            field_path="subject",
+        )
+        object_mention = (
+            None
+            if raw["object"] is None
+            else _parse_mention(
+                raw["object"],
+                spans=evidence,
+                field_path="object",
+            )
+        )
+        attributed = (
+            None
+            if raw["attributed_source"] is None
+            else _parse_mention(
+                raw["attributed_source"],
+                spans=evidence,
+                field_path="attributed_source",
+            )
         )
         return cls(
-            local_id=_local_id(raw["local_id"]),
-            source_act_id=_local_id(raw["source_act_id"], "source_act_id"),
+            local_id=_event_local_id(
+                raw["local_id"],
+                prefix="fact_",
+                field_path="local_id",
+            ),
+            source_act_id=_event_local_id(
+                raw["source_act_id"],
+                prefix="act_",
+                field_path="source_act_id",
+            ),
             fact_kind=_enum(WorldFactKind, raw["fact_kind"], "fact_kind"),
             subject=subject,
-            predicate_surface=_text(raw["predicate_surface"], "predicate_surface", 120),
+            predicate_surface=_event_text(
+                raw["predicate_surface"],
+                field_path="predicate_surface",
+            ),
             object=object_mention,
-            value_surface=None if raw["value_surface"] is None else _text(raw["value_surface"], "value_surface", MAX_FACT_TEXT_CHARS),
-            relation_family=None if raw["relation_family"] is None else _enum(SemanticRelationFamily, raw["relation_family"], "relation_family"),
+            value_surface=(
+                None
+                if raw["value_surface"] is None
+                else _event_text(
+                    raw["value_surface"],
+                    field_path="value_surface",
+                    maximum=MAX_FACT_TEXT_CHARS,
+                )
+            ),
+            relation_family=(
+                None
+                if raw["relation_family"] is None
+                else _enum(
+                    SemanticRelationFamily,
+                    raw["relation_family"],
+                    "relation_family",
+                )
+            ),
             normalized_relation_type=raw["normalized_relation_type"],
-            direction=None if raw["direction"] is None else _enum(RelationDirection, raw["direction"], "direction"),
+            direction=(
+                None
+                if raw["direction"] is None
+                else _enum(
+                    RelationDirection,
+                    raw["direction"],
+                    "direction",
+                )
+            ),
             polarity=_enum(SemanticPolarity, raw["polarity"], "polarity"),
             epistemic_status=_enum(EpistemicStatus, raw["epistemic_status"], "epistemic_status"),
             temporal_scope=_enum(FactTemporalScope, raw["temporal_scope"], "temporal_scope"),
