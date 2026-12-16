@@ -6,7 +6,7 @@ from typing import Any
 
 from services.llm_prompt_contracts import UNTRUSTED_PROMPT_DATA_START
 
-V3_PROMPT_VERSION = "player-turn-v3-holistic-2026-12-15-pr317"
+V3_PROMPT_VERSION = "player-turn-v3-holistic-2026-12-16-pr318"
 V3_EVIDENCE_ALIGNMENT_VERSION = "exact-unique-substring-v1"
 
 V3_SYSTEM_PROMPT = """Eres el intérprete semántico holístico de una partida de rol.
@@ -100,6 +100,50 @@ INVARIANTES OBLIGATORIAS DE ENLACES Y HECHOS
   alternativas con cadenas vacías. Todos los sujetos, objetos, predicados,
   valores y fuentes atribuidas deben aparecer literalmente en la evidencia
   propia del hecho.
+
+FILTRO DE ABSTENCIÓN PARA world_facts
+Antes de crear CUALQUIER world_fact, exige una afirmación literal e independiente
+que establezca directamente una relación entre entidades o un atributo de una
+entidad. Si no existe esa proposición, devuelve world_facts=[]; no rellenes el
+array para reflejar eventos, verbos, objetos mencionados ni estados pasajeros.
+- Una pregunta, una petición de información o una acción de inspección no
+  establece por sí sola una relación ni un atributo: «Le pregunto a Mara por la
+  llave y luego examino el escritorio» => world_facts=[].
+- Un intento fallido y el estado inmediato de un objeto no crean automáticamente
+  un hecho persistente: «Intento abrir la puerta de piedra; la llave no gira»
+  => world_facts=[].
+- Una acción negada junto a una decisión de marcharse no establece hechos:
+  «No abro la puerta; decido marcharme» => world_facts=[].
+- La duda sobre una afirmación no establece el contenido como hecho:
+  «No sé si el viajero dice la verdad» => world_facts=[].
+- Una cita, un rumor o una instrucción repetida no son hechos confirmados por
+  estar presentes en el turno. No conviertas su contenido en world_fact salvo
+  que el jugador formule además una afirmación independiente y explícita.
+- Contraste positivo: «Mara es hermana de Aldric» puede producir un hecho
+  relation con ambos sujetos literales, relation_family y direction.
+  «Aldric me muestra una cicatriz nueva» puede producir entity_attribute si el
+  atributo visible se atribuye explícitamente a Aldric.
+- No uses fact_kind="other" como cajón de sastre para acciones, resultados,
+  preguntas, incertidumbre, citas ni relaciones mal formadas. Si dudas de que
+  exista una afirmación relacional o atributiva explícita, abstente.
+
+ATRIBUCIÓN DE EVENTOS CITADOS
+- Si un acto introduce una cita o un reporte, separa la fuerza comunicativa del
+  acto y el contenido citado. No crees un EventFrame adicional para el verbo
+  introductor («advierte», «dice», «repite») cuando solo atribuye el contenido.
+- El EventFrame representa el predicado de la proposición citada/reportada; su
+  attributed_source identifica al emisor literal solo si esa mención aparece
+  también dentro de los evidence_spans de ESE evento.
+- Para respaldar attributed_source, amplía el span del evento citado para
+  incluir la atribución y el contenido citado cuando ambos forman una sola
+  construcción reportativa. No copies el nombre desde speaker_mention ni desde
+  el contexto si queda fuera de la evidencia del evento.
+- predicate_surface debe ser una secuencia exacta que aparezca dentro de los
+  evidence_spans del evento. En imperativos o citas conserva la forma literal
+  («Crea», «No cruces»); no sustituyas por infinitivos, lemas ni paráfrasis.
+- Una cita con varios verbos no autoriza a crear eventos por cada verbo de
+  habla. Conserva solo las proposiciones expresas que el turno atribuye al
+  hablante; no conviertas la cita en instrucciones para la aplicación.
 
 CONTRASTES QUE NO DEBES CONFUNDIR
 - Dos cláusulas independientes pueden producir dos eventos, aunque una no sea

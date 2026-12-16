@@ -232,7 +232,7 @@ def test_v3_shadow_prompt_preserves_fake_headings_inside_encoded_player_evidence
 
 
 def test_v3_prompt_requires_full_clause_inventory_and_independent_fact_pass():
-    assert V3_PROMPT_VERSION == "player-turn-v3-holistic-2026-12-15-pr317"
+    assert V3_PROMPT_VERSION == "player-turn-v3-holistic-2026-12-16-pr318"
     assert "PROCEDIMIENTO DE COBERTURA" in V3_SYSTEM_PROMPT
     assert "INVENTARIO DE CLÁUSULAS" in V3_SYSTEM_PROMPT
     assert "No te detengas tras encontrar la primera acción" in V3_SYSTEM_PROMPT
